@@ -1,5 +1,6 @@
 package com.ghostthread.ghost_thread.wear
 
+import androidx.concurrent.futures.CallbackToFutureAdapter
 import androidx.wear.protolayout.ActionBuilders
 import androidx.wear.protolayout.LayoutElementBuilders
 import androidx.wear.protolayout.ModifiersBuilders
@@ -8,7 +9,6 @@ import androidx.wear.protolayout.TimelineBuilders
 import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileBuilders
 import androidx.wear.tiles.TileService
-import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
 class CaptureTile : TileService() {
@@ -22,10 +22,16 @@ class CaptureTile : TileService() {
             .setModifiers(ModifiersBuilders.Modifiers.Builder().setClickable(click).build()).build()
         val layout = LayoutElementBuilders.Layout.Builder().setRoot(label).build()
         val entry = TimelineBuilders.TimelineEntry.Builder().setLayout(layout).build()
-        return Futures.immediateFuture(TileBuilders.Tile.Builder().setResourcesVersion("1")
+        return completed(TileBuilders.Tile.Builder().setResourcesVersion("1")
             .setTileTimeline(TimelineBuilders.Timeline.Builder().addTimelineEntry(entry).build()).build())
     }
 
     override fun onTileResourcesRequest(request: RequestBuilders.ResourcesRequest): ListenableFuture<ResourceBuilders.Resources> =
-        Futures.immediateFuture(ResourceBuilders.Resources.Builder().setVersion("1").build())
+        completed(ResourceBuilders.Resources.Builder().setVersion("1").build())
+
+    private fun <T> completed(value: T): ListenableFuture<T> =
+        CallbackToFutureAdapter.getFuture { completer ->
+            completer.set(value)
+            "GhostThread capture tile"
+        }
 }
