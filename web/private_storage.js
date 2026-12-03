@@ -2,6 +2,26 @@
 
 window.ghostThreadDatabase = {
   lock: (task) => navigator.locks.request('ghostthread-hive', task),
+  hasBox(name, requireIdle) {
+    return new Promise((resolve, reject) => {
+      // Hive's web existence check leaves a database connection open. Always
+      // close ours so the migration can delete the plaintext database.
+      const request = requireIdle ? indexedDB.open(name, 2) : indexedDB.open(name);
+      let exists;
+      request.onupgradeneeded = (event) => {
+        // A v1 Hive box uses schema version 1. Probe for other connections via
+        // a version-change request and abort it to keep the schema intact.
+        exists = event.oldVersion !== 0;
+        request.transaction.abort();
+      };
+      request.onerror = () => exists === undefined ? reject(request.error) : resolve(exists);
+      request.onblocked = () => reject(new Error('Close other GhostThread tabs before upgrading.'));
+      request.onsuccess = () => {
+        request.result.close();
+        resolve(true);
+      };
+    });
+  },
   async key(encryptedStoreExists) {
     const db = await new Promise((resolve, reject) => {
       const request = indexedDB.open('ghostthread-keys', 1);

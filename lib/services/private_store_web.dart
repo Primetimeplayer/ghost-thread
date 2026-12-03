@@ -7,6 +7,12 @@ external JSPromise<JSString> _key(JSBoolean exists);
 @JS('ghostThreadDatabase.lock')
 external JSPromise<JSAny?> _lock(JSFunction task);
 
+@JS('ghostThreadDatabase.hasBox')
+external JSPromise<JSBoolean> _hasBox(JSString name, JSBoolean requireIdle);
+
+Future<bool> boxExists(String name, {bool requireIdle = false}) async =>
+    (await _hasBox(name.toJS, requireIdle.toJS).toDart).toDart;
+
 Future<String?> privateDirectory({required bool background}) async => null;
 
 Future<List<int>> hiveKey({required bool exists}) async =>

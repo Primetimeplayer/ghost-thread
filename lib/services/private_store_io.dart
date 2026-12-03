@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:hive/hive.dart';
 import 'package:path_provider/path_provider.dart';
 
 const _keyName = 'ghostthread-hive-key-v2';
@@ -18,6 +19,9 @@ const _storage = FlutterSecureStorage(
   ),
 );
 const _privacy = MethodChannel('ghostthread/privacy');
+
+Future<bool> boxExists(String name, {bool requireIdle = false}) =>
+    Hive.boxExists(name);
 
 Future<String?> privateDirectory({required bool background}) async {
   final directory = await getApplicationDocumentsDirectory();

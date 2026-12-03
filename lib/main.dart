@@ -50,7 +50,13 @@ Future<void> main() async {
         home: Scaffold(
           body: SafeArea(
             child: Center(
-              child: Text('GhostThread could not open its private storage.'),
+              child: Text(
+                kIsWeb
+                    ? 'GhostThread could not open its private storage. Close '
+                          'any other GhostThread tabs and reload to try again.'
+                    : 'GhostThread could not open its private storage.',
+                textAlign: TextAlign.center,
+              ),
             ),
           ),
         ),

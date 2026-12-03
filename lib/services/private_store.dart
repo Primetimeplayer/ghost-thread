@@ -47,12 +47,12 @@ class PrivateStore {
       () => platform.withStoreLock(directory, () async {
         Hive.init(directory);
         final exists =
-            await Hive.boxExists(threads) ||
-            await Hive.boxExists(settings) ||
-            await Hive.boxExists(meta) ||
-            await Hive.boxExists(learning) ||
-            await Hive.boxExists(attachments) ||
-            await Hive.boxExists(sync);
+            await platform.boxExists(threads) ||
+            await platform.boxExists(settings) ||
+            await platform.boxExists(meta) ||
+            await platform.boxExists(learning) ||
+            await platform.boxExists(attachments) ||
+            await platform.boxExists(sync);
         store._cipher = HiveAesCipher(
           testKey ?? await platform.hiveKey(exists: exists),
         );
@@ -99,13 +99,13 @@ class PrivateStore {
     // A restart after the commit marker can finish cleanup without overwriting
     // any newer writes. Legacy boxes are kept if copying or flushing fails.
     for (final name in _legacy.values) {
-      if (await Hive.boxExists(name)) await Hive.deleteBoxFromDisk(name);
+      if (await platform.boxExists(name)) await Hive.deleteBoxFromDisk(name);
     }
   }
 
   Future<void> _copy<E>(String name, E Function(E) upgrade) async {
     final from = _legacy[name]!;
-    if (!await Hive.boxExists(from)) return;
+    if (!await platform.boxExists(from, requireIdle: true)) return;
     final source = await Hive.openBox<E>(from, crashRecovery: false);
     final destination = await box<E>(name);
     final values = <dynamic, E>{
