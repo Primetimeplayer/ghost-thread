@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'desktop_capture.dart';
 import 'thread_organization.dart';
 
 enum CaptureOrigin { draft, watch, relevant }
@@ -99,12 +100,20 @@ class AutomationService {
         _ => false,
       };
 
-  static Future<void> start(void Function(CaptureRequest) handle) async {
+  static Future<void> start(
+    void Function(CaptureRequest) handle, {
+    bool hotkey = true,
+  }) async {
     if (kIsWeb) return;
     if (desktop) {
-      _desktop.setMethodCallHandler((call) async {
-        if (call.method == 'capture') handle(const CaptureRequest());
-      });
+      try {
+        await DesktopCapture.instance.start(
+          () => handle(const CaptureRequest()),
+          hotkey: hotkey,
+        );
+      } on Object {
+        debugPrint('The desktop shortcut could not be registered.');
+      }
       return;
     }
     _channel.setMethodCallHandler((call) async {
@@ -125,12 +134,12 @@ class AutomationService {
 
   static Future<void> setHotkey(bool enabled) async {
     if (!desktop) return;
-    await _desktop.invokeMethod<void>('hotkey', enabled);
+    await DesktopCapture.instance.setHotkey(enabled);
   }
 
   static Future<void> endQuickCapture() async {
     if (!desktop) return;
-    await _desktop.invokeMethod<void>('restoreWindow');
+    await DesktopCapture.instance.restore();
   }
 
   static Future<String?> activeApp() async =>

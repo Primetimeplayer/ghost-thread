@@ -24,10 +24,3 @@ target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
-
-# X11 provides a global shortcut without an accessibility permission.
-pkg_check_modules(X11 IMPORTED_TARGET x11)
-if(X11_FOUND)
-  target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::X11)
-  target_compile_definitions(${BINARY_NAME} PRIVATE GHOST_HAVE_X11)
-endif()

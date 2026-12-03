@@ -72,7 +72,10 @@ class CryptoService {
       );
     }
 
-    if (data['format'] != format) {
+    if (data['format'] != format ||
+        data['version'] != version ||
+        data['kdf'] != 'pbkdf2-hmac-sha256' ||
+        data['iterations'] != _iterations) {
       throw const CryptoException(
         'This does not look like a GhostThread encrypted payload.',
       );
@@ -81,6 +84,9 @@ class CryptoService {
     try {
       final salt = base64Decode(data['salt'] as String);
       final nonce = base64Decode(data['nonce'] as String);
+      if (salt.length != _saltLength || nonce.length != _nonceLength) {
+        throw const FormatException('Invalid salt or nonce.');
+      }
       final key = await _deriveKey(passphrase, salt);
       final box = SecretBox(
         base64Decode(data['cipherText'] as String),

@@ -1,20 +1,26 @@
 # GhostThread
 
-GhostThread captures unfinished thoughts and brings them back when the context fits. It runs locally on Android, iOS and the web.
+GhostThread captures unfinished thoughts and brings them back when the context fits. It runs locally on Android, iOS, desktop and as an installable web app.
 
-Capture text, search it, and continue a thought by editing or appending notes. On launch and resume, GhostThread can show a relevant thought with Continue, Snooze and Kill actions. It uses time, battery, device, optional approximate location and locally generated text embeddings. Set a focus in Settings or use recent captures and edits.
+## Capture and continue
 
-## Privacy
+Save text, a recording or a photo. Continue a thought by editing it or appending a timestamped note. Search with phrases such as “near the coffee shop last week,” “this morning,” and “when charging.” Name approximate places and save context modes in Settings. Pin, tag, archive and link related thoughts.
 
-Hive data is encrypted on the device. Native installations keep the encryption key in the platform credential store. The web app keeps a non-extractable WebCrypto wrapping key in IndexedDB and unwraps the Hive key in memory. Someone who can run code on the app's origin can use that key. Use a dedicated secure origin and keep an explicit encrypted backup if you need to move your data. Clearing browser site data removes both the records and their key.
+GhostThread learns locally from Continue, Kill, Snooze and dismissed or ignored suggestions. Foreground suggestions appear in the app. Optional background notifications respect quiet hours, per-thread backoff and daily limits. Android and iOS widgets offer quick capture and show private previews by default. See [desktop and mobile automation](docs/automation.md) and [watch setup](docs/watch.md).
 
-Android system backup and device transfer exclude app data. On iOS, GhostThread marks its private storage directories as excluded from iCloud backup. Location is optional and requested in Settings. Stored fixes are six-character geohashes. The app masks thought text in widgets and notifications by default.
+## Privacy and offline use
 
-GhostThread uses no accounts or hosted application services. Encrypted backups and shares require a passphrase. JSON export produces a readable file on the device. The installed PWA works offline after its first successful load.
+- There are no accounts, application servers, analytics SDKs, CDN assets or app-managed model downloads. Search uses bundled signed hashing. The PWA needs one successful load from its origin to cache the app.
+- Hive data and attachments are encrypted on-device. Native platforms keep the key in their credential store. On the web, IndexedDB holds a non-extractable WebCrypto wrapping key. The Hive key is unwrapped in app memory, so code running on the app's origin can access it. Use a dedicated secure origin. Clearing site data removes both records and key material.
+- Android system and device-transfer backup exclude app data. iOS excludes private storage, exports and backups from iCloud backup. Location is off for new installations and requested from Settings. Phones store only six-character geohashes and cache fixes for 15 minutes. Browser location is unavailable.
+- The microphone stores AAC/M4A on native platforms and WAV on the web. Android API 33 and later can transcribe a recording with an installed on-device recognizer. iOS uses on-device file recognition when the OS and language support it. Audio remains available when transcription is unavailable. Web capture records audio only. Imported photos are compressed and reconstructed from pixels to discard metadata.
+- JSON and Markdown exports are readable when left unencrypted. Obsidian ZIPs contain one Markdown file per thought plus attachments. The passphrase option encrypts the ZIP with AES-256-GCM. Encrypted backups include recordings, photos and settings.
+- Device sync is off until enabled. Pair your own devices with a five-minute QR invitation and an authenticated response. Transfer a `.ghostsync` file or explicitly start a same-network session from Settings → Sync. The Android release requests `INTERNET` because Android requires it for local TCP sockets. GhostThread opens LAN sockets only while a user-started session is active. Discovery uses DNS-SD on Android and Bonjour on Apple platforms. Direct private IPv4 address entry also works where multicast discovery is unavailable. Browser sync uses encrypted files.
+- Private share files and QR codes are optional. Encrypt to a passphrase or a paired recipient. Large attachments use the encrypted file option.
 
-## Build
+## Build and test
 
-Use Flutter 3.50.1 or later with Dart 3.14 and the target platform's SDK.
+Use Flutter 3.50.1 with Dart 3.14. Android builds need JDK 21, the Android SDK 37 platform and the NDK selected by Flutter. iOS and macOS require Xcode. Windows requires the Visual Studio C++ desktop toolchain. Linux requires Clang, CMake, Ninja, GTK 3, libsecret, GStreamer development libraries, AppIndicator and Keybinder.
 
 ```sh
 flutter pub get
@@ -25,6 +31,9 @@ flutter build apk --release
 flutter build appbundle --release
 flutter build web --release --no-web-resources-cdn
 flutter build ios --release --no-codesign
+flutter build macos --release
+flutter build windows --release
+flutter build linux --release
 ```
 
-iOS builds require macOS and Xcode. For Android release signing, create the ignored `android/key.properties` with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Without it, the release uses the debug key. Serve `build/web` from a secure origin.
+Serve the web build from a secure origin. Configure the Android release signer with the ignored `android/key.properties` file containing `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. The build logs a warning and uses the debug key when that file is missing. For signed Apple builds, configure the App Group and companion targets in Xcode. The [v2 test plan](docs/v2-test-plan.md) records verification and device coverage.

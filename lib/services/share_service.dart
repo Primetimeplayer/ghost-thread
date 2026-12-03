@@ -4,68 +4,148 @@ import 'package:share_plus/share_plus.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/ghost_thread.dart';
+import '../models/thread_attachment.dart';
+import 'attachment_codec.dart';
 import 'crypto_service.dart';
+import 'embedding_service.dart';
+import 'storage_service.dart';
+import 'sync/pairing.dart';
+import 'sync/sync_cipher.dart';
+import 'sync/sync_service.dart';
 
-/// Local-only sharing: the thread is encrypted with a passphrase, then handed
-/// to the system share sheet as text. No link, no server, no account.
 class ShareService {
-  const ShareService({this.crypto = const CryptoService()});
+  const ShareService({this.crypto = const CryptoService(), this.storage});
 
-  static const String payloadPrefix = 'GHOSTTHREAD-PRIVATE:';
-
+  static const payloadPrefix = 'GHOSTTHREAD-PRIVATE:';
+  static const pairedPrefix = 'GHOSTTHREAD-PAIRED:';
   final CryptoService crypto;
+  final StorageService? storage;
 
-  Future<String> createPayload(GhostThread thread, String passphrase) async {
-    final envelope = await crypto.encryptJson(<String, dynamic>{
+  Future<Map<String, dynamic>> _data(GhostThread thread) async {
+    if (thread.attachments.isNotEmpty && storage == null) {
+      throw const FormatException('Attachments could not be opened.');
+    }
+    return {
       'type': 'ghost_thread',
-      'sharedAt': DateTime.now().toIso8601String(),
-      'thread': <String, dynamic>{
-        'content': thread.content,
-        'createdAt': thread.createdAt.toIso8601String(),
-        'contextAtCreation': thread.contextAtCreation,
-        'embedding': thread.embedding,
-      },
-    }, passphrase);
-
-    return '$payloadPrefix$envelope';
+      'version': 2,
+      'thread': thread.toMap()
+        ..remove('imagePath')
+        ..remove('linkedIds')
+        ..remove('embedding')
+        ..remove('embeddingVersion')
+        ..remove('lastSurfaced')
+        ..remove('surfaceCount')
+        ..remove('snoozedUntil'),
+      'attachments': storage == null
+          ? {}
+          : await AttachmentCodec.encode(storage!, [thread]),
+    };
   }
 
-  /// Decrypts [payload] and returns it as a fresh local thread.
-  Future<GhostThread> importPayload(String payload, String passphrase) async {
-    final trimmed = payload.trim();
-    final blob = trimmed.startsWith(payloadPrefix)
-        ? trimmed.substring(payloadPrefix.length)
-        : trimmed;
+  Future<String> createPayload(GhostThread thread, String passphrase) async =>
+      '$payloadPrefix${await crypto.encryptJson(await _data(thread), passphrase)}';
 
-    final data = await crypto.decryptJson(blob, passphrase);
-    if (data['type'] != 'ghost_thread') {
+  Future<String> createPairedPayload(
+    GhostThread thread,
+    SyncService sync,
+    SyncPeer peer,
+  ) async {
+    final current = await sync.peer(peer.id);
+    if (current == null || current.key != peer.key) {
+      throw const FormatException('Pair with the recipient first.');
+    }
+    final packet = await SyncCipher.seal(
+      localId: await sync.identity(),
+      peer: peer,
+      purpose: SyncPurpose.share,
+      session: randomToken(),
+      contents: await _data(thread),
+    );
+    return '$pairedPrefix${encodeKey(packet.encode())}';
+  }
+
+  Future<GhostThread> importPayload(String payload, String passphrase) async {
+    final loaded = await readPayload(payload, passphrase: passphrase);
+    if (loaded.media.isNotEmpty) {
+      throw const FormatException(
+        'Use the private share importer for attachments.',
+      );
+    }
+    return loaded.thread;
+  }
+
+  Future<({GhostThread thread, List<AttachmentData> media})> readPayload(
+    String payload, {
+    String? passphrase,
+    SyncService? sync,
+  }) async {
+    final trimmed = payload.trim();
+    final Map<String, dynamic> data;
+    if (trimmed.startsWith(pairedPrefix)) {
+      if (sync == null) {
+        throw const FormatException(
+          'Enable device pairing to import this share.',
+        );
+      }
+      final packet = SyncPacket.decode(
+        decodeToken(trimmed.substring(pairedPrefix.length)),
+      );
+      final peer = await sync.peer(packet.sender);
+      if (peer == null) {
+        throw const FormatException('Pair with the sender first.');
+      }
+      data = await SyncCipher.open(
+        packet: packet,
+        localId: await sync.identity(),
+        peer: peer,
+        purpose: SyncPurpose.share,
+      );
+    } else {
+      final blob = trimmed.startsWith(payloadPrefix)
+          ? trimmed.substring(payloadPrefix.length)
+          : trimmed;
+      data = await crypto.decryptJson(blob, passphrase ?? '');
+    }
+    final raw = data['thread'];
+    if (data['type'] != 'ghost_thread' || raw is! Map) {
       throw const CryptoException('This payload is not a shared thread.');
     }
-
-    final raw = data['thread'];
-    if (raw is! Map) {
-      throw const CryptoException('This payload has no thread in it.');
+    final threadId = const Uuid().v4();
+    final record = Map<String, dynamic>.from(raw)
+      ..['id'] = threadId
+      ..['linkedIds'] = <String>[]
+      ..['isActive'] = true
+      ..['archived'] = false
+      ..['pinned'] = false
+      ..['deletedAt'] = null
+      ..['updatedAt'] = DateTime.now().toIso8601String();
+    if (DateTime.tryParse(record['createdAt'] as String? ?? '') == null) {
+      record['createdAt'] = DateTime.now().toIso8601String();
     }
-    final thread = Map<String, dynamic>.from(raw);
-    final content = (thread['content'] as String? ?? '').trim();
-    if (content.isEmpty) {
+    final old = GhostThread.fromMap(record);
+    final bytes = AttachmentCodec.decode(data['attachments'], [old]);
+    final media = [
+      for (final item in old.attachments)
+        AttachmentData(
+          ThreadAttachment(
+            id: const Uuid().v4(),
+            kind: item.kind,
+            mimeType: item.mimeType,
+          ),
+          bytes[item.id]!,
+        ),
+    ];
+    if (old.searchableText.trim().isEmpty && media.isEmpty) {
       throw const CryptoException('The shared thread is empty.');
     }
-
-    return GhostThread(
-      id: const Uuid().v4(),
-      content: content,
-      createdAt:
-          DateTime.tryParse(thread['createdAt'] as String? ?? '') ??
-          DateTime.now(),
-      contextAtCreation: Map<String, dynamic>.from(
-        thread['contextAtCreation'] as Map? ?? const <String, dynamic>{},
+    const embeddings = EmbeddingService();
+    return (
+      thread: old.copyWith(
+        attachments: media.map((item) => item.attachment).toList(),
+        embedding: embeddings.embed(old.searchableText),
+        embeddingVersion: embeddings.version,
       ),
-      embedding:
-          (thread['embedding'] as List?)
-              ?.map((value) => (value as num).toDouble())
-              .toList(growable: false) ??
-          const <double>[],
+      media: media,
     );
   }
 

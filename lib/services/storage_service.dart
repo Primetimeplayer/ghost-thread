@@ -16,6 +16,12 @@ class StorageService {
   final _changes = StreamController<String>.broadcast();
   Stream<String> get changes => _changes.stream;
 
+  void notifyChanged(Iterable<String> ids) {
+    for (final id in ids) {
+      _changes.add(id);
+    }
+  }
+
   Future<T> threads<T>(Future<T> Function(Box<String>) action) =>
       store.transaction(
         (db) async => action(await db.box<String>(PrivateStore.threads)),
@@ -117,7 +123,7 @@ class StorageService {
 
   Future<List<GhostThread>> getAllThreads() => threads(
     (box) async =>
-        _readAll(box).toList()
+        _readAll(box).where((thread) => thread.deletedAt == null).toList()
           ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
   );
 
@@ -127,7 +133,8 @@ class StorageService {
 
   Future<GhostThread?> getThread(String id) => threads((box) async {
     final raw = box.get(id);
-    return raw == null ? null : GhostThread.fromJson(raw);
+    final thread = raw == null ? null : GhostThread.fromJson(raw);
+    return thread?.deletedAt == null ? thread : null;
   });
 
   Future<int> restoreThreads(
@@ -158,9 +165,12 @@ class StorageService {
     await media.putAll(copies);
     await threads.putAll(rows);
     if (replace) {
-      await threads.deleteAll(
-        threads.keys.where((id) => !rows.containsKey(id)).toList(),
-      );
+      final now = DateTime.now();
+      await threads.putAll({
+        for (final thread in _readAll(threads))
+          if (!rows.containsKey(thread.id) && thread.deletedAt == null)
+            thread.id: thread.deleted(now).toJson(),
+      });
       await media.deleteAll(
         media.keys.where((id) => !copies.containsKey(id)).toList(),
       );
@@ -204,6 +214,32 @@ class StorageService {
       id,
       (thread) => thread.copyWith(isActive: false, updatedAt: DateTime.now()),
     );
+  }
+
+  Future<void> permanentlyDelete(String id, {DateTime? now}) async {
+    final removed = await store.transaction((db) async {
+      final threads = await db.box<String>(PrivateStore.threads);
+      final raw = threads.get(id);
+      if (raw == null) return false;
+      final thread = GhostThread.fromJson(raw);
+      if (thread.deletedAt != null) return false;
+      await threads.put(id, thread.deleted(now ?? DateTime.now()).toJson());
+      final keep = _readAll(threads)
+          .expand((item) => item.attachments)
+          .map((item) => item.id)
+          .toSet();
+      final media = await db.box<Uint8List>(PrivateStore.attachments);
+      await media.deleteAll(
+        thread.attachments
+            .map((item) => item.id)
+            .where((id) => !keep.contains(id))
+            .toList(),
+      );
+      await threads.compact();
+      await media.compact();
+      return true;
+    });
+    if (removed) notifyChanged([id]);
   }
 
   static Iterable<GhostThread> _readAll(Box<String> box) sync* {

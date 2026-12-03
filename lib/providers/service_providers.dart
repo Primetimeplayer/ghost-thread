@@ -25,7 +25,7 @@ final homeWidgetServiceProvider = Provider<HomeWidgetService>((ref) {
 
 /// Passphrase-encrypted sharing of a single thread.
 final shareServiceProvider = Provider<ShareService>((ref) {
-  return const ShareService();
+  return ShareService(storage: ref.watch(storageServiceProvider));
 });
 
 /// Passphrase-encrypted local backups.

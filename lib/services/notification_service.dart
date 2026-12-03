@@ -53,7 +53,7 @@ class NotificationService {
     NotificationHandler? onAction,
     NotificationHandler? onBackgroundAction,
   }) async {
-    if (kIsWeb) return;
+    if (kIsWeb || (_ready && onAction == null)) return;
     try {
       final apple = DarwinInitializationSettings(
         requestAlertPermission: false,

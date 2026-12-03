@@ -2,7 +2,14 @@ package com.ghostthread.ghost_thread
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.os.Bundle
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -55,6 +62,37 @@ class MainActivity : FlutterActivity() {
                 result.notImplemented()
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ghostthread/qr")
+            .setMethodCallHandler { call, result ->
+                val data = call.arguments as? ByteArray
+                if (call.method != "scan" || data == null || data.size > 8_000_000) {
+                    result.notImplemented()
+                } else {
+                    Thread {
+                        val decoded = runCatching {
+                            val image = BitmapFactory.decodeByteArray(data, 0, data.size)
+                                ?: return@runCatching null
+                            if (image.width.toLong() * image.height > 4_000_000) {
+                                image.recycle()
+                                return@runCatching null
+                            }
+                            try {
+                                val pixels = IntArray(image.width * image.height)
+                                image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
+                                val source = RGBLuminanceSource(image.width, image.height, pixels)
+                                MultiFormatReader().decode(BinaryBitmap(HybridBinarizer(source)),
+                                    mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE))).text
+                            } finally {
+                                image.recycle()
+                            }
+                        }.getOrNull()
+                        runOnUiThread { result.success(decoded) }
+                    }.start()
+                }
+            }
+        val lan = LanDiscovery(this)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ghostthread/lan_discovery")
+            .setMethodCallHandler(lan::handle)
         val speech = OfflineSpeech(this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ghostthread/offline_speech")
             .setMethodCallHandler { call, result ->

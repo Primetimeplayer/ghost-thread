@@ -10,7 +10,7 @@ Run the Runner scheme with a connected iPhone and paired Apple Watch. Install th
 
 ## Wear OS
 
-Build with JDK 21, Flutter 3.50.1, Android SDK 37 and a signed phone/watch pair with the same application ID and signing key. Wear support is an optional Android build. After `flutter pub get`, run:
+Build with JDK 21, Flutter 3.50.1, Android SDK 37 and a signed phone/watch pair with the same application ID and signing key. Wear support is an optional Android build. Run one Android build with Flutter to generate the Gradle wrapper, then run:
 
 ```sh
 cd android

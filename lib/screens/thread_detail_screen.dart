@@ -7,6 +7,8 @@ import '../models/thread_attachment.dart';
 import '../widgets/thread_media.dart';
 import '../widgets/thread_organization_panel.dart';
 import '../providers/thread_providers.dart';
+import '../providers/settings_provider.dart';
+import '../widgets/private_share_actions.dart';
 import '../widgets/secure_dialogs.dart';
 import 'thread_edit_screen.dart';
 
@@ -43,7 +45,10 @@ class ThreadDetailScreen extends ConsumerWidget {
                   ),
                 ),
                 onKill: () => _kill(context, ref, value),
-                onShare: () => showShareThreadDialog(context, ref, value),
+                onShare: () => ref.read(settingsProvider).sharedThreadsEnabled
+                    ? showPrivateShareOptions(context, ref, value)
+                    : showShareThreadDialog(context, ref, value),
+                onDelete: () => _permanentlyDelete(context, ref, value),
               ),
       ),
     );
@@ -83,18 +88,50 @@ Future<void> _kill(
   );
 }
 
+Future<void> _permanentlyDelete(
+  BuildContext context,
+  WidgetRef ref,
+  GhostThread thread,
+) async {
+  final storage = ref.read(storageServiceProvider);
+  final confirm = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Delete this thought?'),
+      content: const Text(
+        'The thought and its attachments will be removed. Deletion syncs to paired devices.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Delete'),
+        ),
+      ],
+    ),
+  );
+  if (confirm != true) return;
+  await storage.permanentlyDelete(thread.id);
+  if (context.mounted) Navigator.of(context).pop();
+}
+
 class _ThreadDetailBody extends StatelessWidget {
   const _ThreadDetailBody({
     required this.thread,
     required this.onContinue,
     required this.onKill,
     required this.onShare,
+    required this.onDelete,
   });
 
   final GhostThread thread;
   final VoidCallback onContinue;
   final VoidCallback onKill;
   final VoidCallback onShare;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -204,6 +241,10 @@ class _ThreadDetailBody extends StatelessWidget {
           style: OutlinedButton.styleFrom(
             minimumSize: const Size.fromHeight(52),
           ),
+        ),
+        TextButton(
+          onPressed: onDelete,
+          child: const Text('Delete permanently'),
         ),
       ],
     );

@@ -81,6 +81,7 @@ flutter {
 }
 
 dependencies {
+    implementation("com.google.zxing:core:3.5.3")
     if (withWear) {
         implementation("com.google.android.gms:play-services-wearable:19.0.0")
     }

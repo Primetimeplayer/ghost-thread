@@ -29,6 +29,10 @@ const SHELL_ASSETS = [
   'assets/assets/fonts/Roboto-Regular.ttf',
   'assets/assets/fonts/Roboto-Medium.ttf',
   'assets/assets/fonts/Roboto-Bold.ttf',
+  'assets/packages/record_web/assets/js/record.worklet.js',
+  'assets/packages/material_ui/shaders/ink_sparkle.frag',
+  'assets/shaders/ink_sparkle.frag',
+  'assets/shaders/stretch_effect.frag',
 ];
 
 self.addEventListener('install', (event) => {

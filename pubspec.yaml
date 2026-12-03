@@ -1,7 +1,7 @@
 name: ghost_thread
-description: "Offline-first app that resurfaces unfinished thoughts based on context"
+description: "Private offline app that resurfaces unfinished thoughts based on context"
 publish_to: 'none'
-version: 0.1.0+1
+version: 2.0.0+2
 
 environment:
   sdk: ^3.14.0
@@ -21,6 +21,7 @@ dependencies:
   flutter_riverpod: ^3.5.0
   geolocator: ^14.1.2
   hive: ^2.2.3
+  hotkey_manager: ^0.2.3
   home_widget: ^0.10.0
   image: ^4.13.1
   image_picker: ^1.2.4
@@ -32,7 +33,9 @@ dependencies:
   riverpod: ^3.5.0
   share_plus: ^13.3.1
   web: ^1.1.1
+  window_manager: ^0.5.2
   workmanager: ^0.10.10
+  tray_manager: ^0.5.3
   uuid: ^4.6.0
 
 dev_dependencies:
@@ -42,6 +45,9 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/desktop/tray.png
+    - assets/desktop/tray.ico
   fonts:
     - family: Roboto
       fonts:

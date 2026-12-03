@@ -1,4 +1,7 @@
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, Uint8List;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -10,9 +13,12 @@ import '../services/automation_service.dart';
 import '../services/background_runtime.dart';
 import '../services/context_service.dart';
 import '../services/crypto_service.dart';
+import '../services/local_files.dart';
 import '../widgets/secure_dialogs.dart';
 import '../widgets/markdown_export_actions.dart';
+import '../widgets/private_share_actions.dart';
 import 'context_settings_screen.dart';
+import 'sync_screen.dart';
 
 /// Appearance, resurfacing, context signals and data export.
 class SettingsScreen extends ConsumerWidget {
@@ -325,6 +331,23 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const Divider(),
           const _SectionHeader(title: 'Data'),
+          ListTile(
+            leading: const Icon(Icons.sync_outlined),
+            title: const Text('Sync'),
+            subtitle: Text(
+              settings.syncEnabled ? 'Encrypted device sync' : 'Off',
+            ),
+            onTap: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute<void>(builder: (_) => const SyncScreen())),
+          ),
+          SwitchListTile(
+            title: const Text('Private share files and QR codes'),
+            value: settings.sharedThreadsEnabled,
+            onChanged: (value) => notifier.replace(
+              ref.read(settingsProvider).copyWith(sharedThreadsEnabled: value),
+            ),
+          ),
           const MarkdownExportActions(),
           ListTile(
             leading: const Icon(Icons.ios_share),
@@ -338,7 +361,9 @@ class SettingsScreen extends ConsumerWidget {
             leading: const Icon(Icons.lock_open),
             title: const Text('Import private thread'),
             subtitle: const Text('Decrypt a payload someone shared with you'),
-            onTap: () => showImportThreadDialog(context, ref),
+            onTap: () => settings.sharedThreadsEnabled
+                ? importPrivateShare(context, ref)
+                : showImportThreadDialog(context, ref),
           ),
           ListTile(
             leading: const Icon(Icons.enhanced_encryption_outlined),
@@ -485,26 +510,35 @@ Future<void> _createBackup(BuildContext context, WidgetRef ref) async {
 
   final messenger = ScaffoldMessenger.of(context);
   try {
-    final path = await ref
-        .read(backupServiceProvider)
-        .createBackup(
-          settings: ref.read(settingsProvider),
-          passphrase: passphrase,
-        );
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text('Encrypted backup saved to $path'),
-        duration: const Duration(seconds: 6),
-      ),
-    );
-  } on UnsupportedError {
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Encrypted backups are not available in the browser yet.',
+    final backup = ref.read(backupServiceProvider);
+    final settings = ref.read(settingsProvider);
+    if (kIsWeb) {
+      final origin = context.findRenderObject();
+      final rect = origin is RenderBox
+          ? origin.localToGlobal(Offset.zero) & origin.size
+          : null;
+      final data = await backup.createEnvelope(
+        settings: settings,
+        passphrase: passphrase,
+      );
+      await LocalFiles.share(
+        'ghostthread.ghostthread',
+        'application/octet-stream',
+        Uint8List.fromList(utf8.encode(data)),
+        origin: rect,
+      );
+    } else {
+      final path = await backup.createBackup(
+        settings: settings,
+        passphrase: passphrase,
+      );
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Encrypted backup saved to $path'),
+          duration: const Duration(seconds: 6),
         ),
-      ),
-    );
+      );
+    }
   } on CryptoException catch (error) {
     messenger.showSnackBar(SnackBar(content: Text(error.message)));
   } on Object {
@@ -518,39 +552,30 @@ Future<void> _restoreBackup(BuildContext context, WidgetRef ref) async {
   final messenger = ScaffoldMessenger.of(context);
   final backupService = ref.read(backupServiceProvider);
 
-  final List<String> files;
+  String? path;
+  String? envelope;
   try {
-    files = await backupService.listBackups();
-  } on UnsupportedError {
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Encrypted backups are not available in the browser yet.',
-        ),
-      ),
-    );
-    return;
+    if (!kIsWeb) {
+      final files = await backupService.listBackups();
+      if (!context.mounted) return;
+      if (files.isNotEmpty) {
+        final selection = await _pickBackupFile(context, files);
+        if (selection == null) return;
+        path = selection.isEmpty ? null : selection;
+      }
+    }
+    if (path == null) {
+      final bytes = await LocalFiles.pick(['ghostthread']);
+      if (bytes == null) return;
+      envelope = utf8.decode(bytes);
+    }
   } on Object {
     messenger.showSnackBar(
-      const SnackBar(content: Text('Could not look for backups.')),
+      const SnackBar(content: Text('Could not read the backup file.')),
     );
     return;
   }
-
-  if (!context.mounted) {
-    return;
-  }
-  if (files.isEmpty) {
-    messenger.showSnackBar(
-      const SnackBar(content: Text('No backups found on this device yet.')),
-    );
-    return;
-  }
-
-  final path = await _pickBackupFile(context, files);
-  if (path == null || !context.mounted) {
-    return;
-  }
+  if (!context.mounted) return;
 
   final passphrase = await askPassphraseDialog(
     context,
@@ -568,15 +593,24 @@ Future<void> _restoreBackup(BuildContext context, WidgetRef ref) async {
   }
 
   try {
-    final backup = await backupService.readBackup(
-      path: path,
-      passphrase: passphrase,
-    );
+    final backup = envelope != null
+        ? await backupService.readEnvelope(envelope, passphrase)
+        : await backupService.readBackup(path: path!, passphrase: passphrase);
     final count = await backupService.restore(backup, replace: replace);
 
     final restoredSettings = backup.settings;
     if (restoredSettings != null) {
-      await ref.read(settingsProvider.notifier).replace(restoredSettings);
+      await ref
+          .read(settingsProvider.notifier)
+          .replace(
+            restoredSettings.copyWith(
+              syncEnabled: ref.read(settingsProvider).syncEnabled,
+              lanSyncEnabled: ref.read(settingsProvider).lanSyncEnabled,
+              sharedThreadsEnabled: ref
+                  .read(settingsProvider)
+                  .sharedThreadsEnabled,
+            ),
+          );
     }
     ref.invalidate(activeThreadsProvider);
     ref.invalidate(threadProvider);
@@ -599,6 +633,10 @@ Future<String?> _pickBackupFile(BuildContext context, List<String> paths) {
     builder: (dialogContext) => SimpleDialog(
       title: const Text('Choose a backup'),
       children: [
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(dialogContext, ''),
+          child: const Text('Open a backup file'),
+        ),
         for (final path in paths)
           SimpleDialogOption(
             onPressed: () => Navigator.of(dialogContext).pop(path),

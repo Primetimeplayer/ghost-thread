@@ -3,8 +3,6 @@
 
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
-#include <flutter/method_channel.h>
-#include <shellapi.h>
 
 #include <memory>
 
@@ -25,13 +23,6 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
-  void QuickCapture();
-  void RestoreWindow();
-  NOTIFYICONDATAW tray_{};
-  RECT original_frame_{};
-  bool capturing_ = false;
-  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> desktop_;
-
   // The project to run.
   flutter::DartProject project_;
 

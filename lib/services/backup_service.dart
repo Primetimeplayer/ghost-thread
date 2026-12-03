@@ -21,9 +21,6 @@ class BackupContents {
 }
 
 /// Encrypted, local-only backups of every thread plus settings.
-///
-/// File handling is platform-specific: the browser build has no app documents
-/// directory, so it reports the feature as unavailable.
 class BackupService {
   const BackupService({
     required this.storage,
@@ -33,24 +30,31 @@ class BackupService {
   final StorageService storage;
   final CryptoService crypto;
 
-  /// Writes an encrypted backup file and returns its path.
   Future<String> createBackup({
+    required AppSettings settings,
+    required String passphrase,
+  }) async => writeBackupFile(
+    await createEnvelope(settings: settings, passphrase: passphrase),
+  );
+
+  Future<String> createEnvelope({
     required AppSettings settings,
     required String passphrase,
   }) async {
     final threads = await storage.getAllThreads();
-    final envelope = await crypto.encryptJson(<String, dynamic>{
+    return crypto.encryptJson(<String, dynamic>{
       'type': 'ghost_thread_backup',
       'version': 2,
       'attachments': await AttachmentCodec.encode(storage, threads),
       'exportedAt': DateTime.now().toIso8601String(),
-      'settings': settings.toMap(),
+      'settings': settings.toMap()
+        ..remove('syncEnabled')
+        ..remove('lanSyncEnabled')
+        ..remove('sharedThreadsEnabled'),
       'threads': <Map<String, dynamic>>[
         for (final thread in threads) thread.toMap(),
       ],
     }, passphrase);
-
-    return writeBackupFile(envelope);
   }
 
   Future<List<String>> listBackups() => listBackupFiles();
@@ -59,8 +63,12 @@ class BackupService {
   Future<BackupContents> readBackup({
     required String path,
     required String passphrase,
-  }) async {
-    final envelope = await readBackupFile(path);
+  }) async => readEnvelope(await readBackupFile(path), passphrase);
+
+  Future<BackupContents> readEnvelope(
+    String envelope,
+    String passphrase,
+  ) async {
     final data = await crypto.decryptJson(envelope, passphrase);
 
     if (data['type'] != 'ghost_thread_backup') {

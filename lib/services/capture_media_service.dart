@@ -85,18 +85,26 @@ class CaptureMediaService {
       imageQuality: 90,
     );
     if (selected == null) return null;
-    if (await selected.length() > AttachmentKind.maxBytes) {
-      throw const FormatException('The photo is too large.');
+    try {
+      if (await selected.length() > AttachmentKind.maxBytes) {
+        throw const FormatException('The photo is too large.');
+      }
+      final bytes = await compute(sanitizePhoto, await selected.readAsBytes());
+      return AttachmentData(
+        ThreadAttachment(
+          id: const Uuid().v4(),
+          kind: AttachmentKind.photo,
+          mimeType: 'image/jpeg',
+        ),
+        bytes,
+      );
+    } finally {
+      try {
+        await platform.discardPickedPhoto(selected.path);
+      } on Object {
+        // A platform picker may release its temporary copy on its own.
+      }
     }
-    final bytes = await compute(sanitizePhoto, await selected.readAsBytes());
-    return AttachmentData(
-      ThreadAttachment(
-        id: const Uuid().v4(),
-        kind: AttachmentKind.photo,
-        mimeType: 'image/jpeg',
-      ),
-      bytes,
-    );
   }
 
   Future<void> dispose() => _recorder.dispose();

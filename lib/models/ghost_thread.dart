@@ -35,6 +35,7 @@ class GhostThread {
     this.transcriptState,
     this.editedAt,
     this.updatedAt,
+    this.deletedAt,
     this.embeddingVersion = '',
     this.tags = const [],
     this.linkedIds = const [],
@@ -78,6 +79,7 @@ class GhostThread {
   final DateTime createdAt;
   final DateTime? editedAt;
   final DateTime? updatedAt;
+  final DateTime? deletedAt;
   final String embeddingVersion;
   final List<String> tags;
   final List<String> linkedIds;
@@ -111,6 +113,7 @@ class GhostThread {
     DateTime? createdAt,
     DateTime? editedAt,
     DateTime? updatedAt,
+    DateTime? deletedAt,
     String? embeddingVersion,
     List<String>? tags,
     List<String>? linkedIds,
@@ -134,6 +137,7 @@ class GhostThread {
       createdAt: createdAt ?? this.createdAt,
       editedAt: editedAt ?? this.editedAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: deletedAt ?? this.deletedAt,
       embeddingVersion: embeddingVersion ?? this.embeddingVersion,
       tags: tags ?? this.tags,
       linkedIds: linkedIds ?? this.linkedIds,
@@ -149,6 +153,15 @@ class GhostThread {
     );
   }
 
+  GhostThread deleted(DateTime at) => GhostThread(
+    id: id,
+    content: '',
+    createdAt: createdAt,
+    updatedAt: at,
+    deletedAt: at,
+    isActive: false,
+  );
+
   Map<String, dynamic> toMap() {
     return <String, dynamic>{
       'id': id,
@@ -162,6 +175,7 @@ class GhostThread {
       'createdAt': createdAt.toIso8601String(),
       'editedAt': editedAt?.toIso8601String(),
       'updatedAt': updatedAt?.toIso8601String(),
+      'deletedAt': deletedAt?.toIso8601String(),
       'embeddingVersion': embeddingVersion,
       'tags': tags,
       'linkedIds': linkedIds,
@@ -192,6 +206,7 @@ class GhostThread {
       createdAt: DateTime.parse(map['createdAt'] as String),
       editedAt: DateTime.tryParse(map['editedAt'] as String? ?? ''),
       updatedAt: DateTime.tryParse(map['updatedAt'] as String? ?? ''),
+      deletedAt: DateTime.tryParse(map['deletedAt'] as String? ?? ''),
       embeddingVersion: map['embeddingVersion'] as String? ?? '',
       tags: (map['tags'] as List? ?? const [])
           .whereType<String>()

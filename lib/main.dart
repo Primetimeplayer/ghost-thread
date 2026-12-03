@@ -37,9 +37,27 @@ Future<void> watchInbox() => receiveFromWatch();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final store = await PrivateStore.open();
-  final storage = StorageService(store);
-  final settings = await SettingsService.init(store);
+  final StorageService storage;
+  final SettingsService settings;
+  try {
+    final store = await PrivateStore.open();
+    storage = StorageService(store);
+    settings = await SettingsService.init(store);
+  } on Object {
+    runApp(
+      const MaterialApp(
+        title: 'GhostThread',
+        home: Scaffold(
+          body: SafeArea(
+            child: Center(
+              child: Text('GhostThread could not open its private storage.'),
+            ),
+          ),
+        ),
+      ),
+    );
+    return;
+  }
 
   final notifications = NotificationService.instance;
   await notifications.init(
@@ -77,9 +95,8 @@ Future<void> main() async {
             unawaited(_saveWatchCapture(request, storage, settings.load()));
           }
       }
-    }),
+    }, hotkey: settings.load().desktopHotkey),
   );
-  unawaited(AutomationService.setHotkey(settings.load().desktopHotkey));
 }
 
 Future<void> _saveWatchCapture(

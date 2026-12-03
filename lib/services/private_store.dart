@@ -15,12 +15,21 @@ class PrivateStore {
   static const meta = 'ghost_meta_v2';
   static const learning = 'ghost_learning_v2';
   static const attachments = 'ghost_attachments_v2';
+  static const sync = 'ghost_sync_v2';
   static const _legacy = <String, String>{
     threads: 'ghost_threads',
     settings: 'ghost_settings',
     meta: 'ghost_meta',
   };
   static const _migrated = 'plaintext_migrated_v2';
+
+  static Future<void> _tail = Future<void>.value();
+
+  static Future<T> _serialize<T>(Future<T> Function() action) {
+    final work = _tail.then((_) => action());
+    _tail = work.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return work;
+  }
 
   final String? directory;
   late final HiveAesCipher _cipher;
@@ -34,29 +43,36 @@ class PrivateStore {
         testDirectory ??
         await platform.privateDirectory(background: background);
     final store = PrivateStore._(directory);
-    await platform.withStoreLock(directory, () async {
-      Hive.init(directory);
-      final exists =
-          await Hive.boxExists(threads) ||
-          await Hive.boxExists(settings) ||
-          await Hive.boxExists(meta) ||
-          await Hive.boxExists(learning);
-      store._cipher = HiveAesCipher(
-        testKey ?? await platform.hiveKey(exists: exists),
-      );
-      await store._migrate();
-    });
+    await _serialize(
+      () => platform.withStoreLock(directory, () async {
+        Hive.init(directory);
+        final exists =
+            await Hive.boxExists(threads) ||
+            await Hive.boxExists(settings) ||
+            await Hive.boxExists(meta) ||
+            await Hive.boxExists(learning) ||
+            await Hive.boxExists(attachments) ||
+            await Hive.boxExists(sync);
+        store._cipher = HiveAesCipher(
+          testKey ?? await platform.hiveKey(exists: exists),
+        );
+        await store._migrate();
+      }),
+    );
     return store;
   }
 
   Future<T> transaction<T>(Future<T> Function(PrivateStore) action) =>
-      platform.withStoreLock(directory, () async {
-        try {
-          return await action(this);
-        } finally {
-          await Hive.close();
-        }
-      });
+      _serialize(
+        () => platform.withStoreLock(directory, () async {
+          Hive.init(directory);
+          try {
+            return await action(this);
+          } finally {
+            await Hive.close();
+          }
+        }),
+      );
 
   Future<Box<E>> box<E>(String name) =>
       Hive.openBox<E>(name, encryptionCipher: _cipher, crashRecovery: false);

@@ -24,6 +24,7 @@
 		7B0192203531000000000008 = {isa = PBXBuildFile; fileRef = 7B0192203531000000000002; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		7B0192203531000000000015 = {isa = PBXBuildFile; fileRef = 7B0192203531000000000013; };
 		7B0192203531000000000017 = {isa = PBXBuildFile; fileRef = 7B0192203531000000000011; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		7C42F5203531000000000002 /* LanBonjour.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C42F5203531000000000001; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -85,6 +86,7 @@
 		7B0192203531000000000011 = {isa = PBXFileReference; explicitFileType = wrapper.app-extension; includeInIndex = 0; path = GhostThreadWatchWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		7B0192203531000000000013 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GhostThreadWatchWidget.swift; sourceTree = "<group>"; };
 		7B0192203531000000000014 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		7C42F5203531000000000001 /* LanBonjour.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanBonjour.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -155,6 +157,7 @@
 				1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */,
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
+				7C42F5203531000000000001 /* LanBonjour.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				7A0192203531000000000005 /* GhostWidgetIntent.swift */,
 				7A0192203531000000000008 /* Runner.entitlements */,
@@ -331,6 +334,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
+				7C42F5203531000000000002 /* LanBonjour.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				7A019220353100000000000B /* GhostWidgetIntent.swift in Sources */,

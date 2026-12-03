@@ -4,6 +4,7 @@ import UIKit
 import Speech
 import UniformTypeIdentifiers
 import UserNotifications
+import Vision
 import WatchConnectivity
 import flutter_local_notifications
 import home_widget
@@ -75,6 +76,25 @@ import workmanager_apple
     }
 
     GhostAutomationBridge.install(engineBridge.applicationRegistrar.messenger())
+    LanBonjour().attach(engineBridge.applicationRegistrar.messenger())
+    let qr = FlutterMethodChannel(
+      name: "ghostthread/qr", binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    qr.setMethodCallHandler { call, result in
+      guard call.method == "scan", let bytes = call.arguments as? FlutterStandardTypedData,
+            bytes.data.count <= 8_000_000 else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      DispatchQueue.global(qos: .userInitiated).async {
+        let request = VNDetectBarcodesRequest()
+        request.symbologies = [.qr]
+        let handler = VNImageRequestHandler(data: bytes.data, options: [:])
+        try? handler.perform([request])
+        let payload = request.results?.first?.payloadStringValue
+        DispatchQueue.main.async { result(payload) }
+      }
+    }
     let files = FlutterMethodChannel(
       name: "ghostthread/files", binaryMessenger: engineBridge.applicationRegistrar.messenger()
     )

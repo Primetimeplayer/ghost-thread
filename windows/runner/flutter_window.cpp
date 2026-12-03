@@ -1,10 +1,6 @@
 #include "flutter_window.h"
 
-#include <flutter/standard_method_codec.h>
-
 #include <optional>
-
-#include "resource.h"
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -31,33 +27,6 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
-  desktop_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
-      flutter_controller_->engine()->messenger(), "ghostthread/desktop",
-      &flutter::StandardMethodCodec::GetInstance());
-  desktop_->SetMethodCallHandler([this](const auto& call, auto result) {
-    if (call.method_name() == "hotkey") {
-      UnregisterHotKey(GetHandle(), 1);
-      const auto* enabled = std::get_if<bool>(call.arguments());
-      if (enabled && *enabled) RegisterHotKey(GetHandle(), 1, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, 'G');
-      result->Success();
-    } else if (call.method_name() == "restoreWindow") {
-      RestoreWindow();
-      result->Success();
-    } else if (call.method_name() == "activeApp") {
-      result->Success();
-    } else {
-      result->NotImplemented();
-    }
-  });
-  tray_.cbSize = sizeof(tray_);
-  tray_.hWnd = GetHandle();
-  tray_.uID = 1;
-  tray_.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
-  tray_.uCallbackMessage = WM_APP + 1;
-  tray_.hIcon = LoadIcon(GetModuleHandle(nullptr), MAKEINTRESOURCE(IDI_APP_ICON));
-  wcscpy_s(tray_.szTip, L"Capture a GhostThread thought");
-  Shell_NotifyIconW(NIM_ADD, &tray_);
-
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
   });
@@ -70,31 +39,7 @@ bool FlutterWindow::OnCreate() {
   return true;
 }
 
-void FlutterWindow::QuickCapture() {
-  HWND window = GetHandle();
-  if (capturing_ || !desktop_) return;
-  GetWindowRect(window, &original_frame_);
-  capturing_ = true;
-  ShowWindow(window, SW_RESTORE);
-  const UINT dpi = GetDpiForWindow(window);
-  SetWindowPos(window, nullptr, 0, 0, MulDiv(460, dpi, 96), MulDiv(460, dpi, 96),
-               SWP_NOMOVE | SWP_NOZORDER);
-  SetForegroundWindow(window);
-  desktop_->InvokeMethod("capture", nullptr);
-}
-
-void FlutterWindow::RestoreWindow() {
-  if (!capturing_) return;
-  capturing_ = false;
-  SetWindowPos(GetHandle(), nullptr, original_frame_.left, original_frame_.top,
-               original_frame_.right - original_frame_.left,
-               original_frame_.bottom - original_frame_.top, SWP_NOZORDER);
-}
-
 void FlutterWindow::OnDestroy() {
-  Shell_NotifyIconW(NIM_DELETE, &tray_);
-  UnregisterHotKey(GetHandle(), 1);
-  desktop_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -106,14 +51,6 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
-  if (message == WM_HOTKEY && wparam == 1) {
-    QuickCapture();
-    return 0;
-  }
-  if (message == WM_APP + 1 && (lparam == WM_LBUTTONUP || lparam == WM_LBUTTONDBLCLK)) {
-    QuickCapture();
-    return 0;
-  }
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

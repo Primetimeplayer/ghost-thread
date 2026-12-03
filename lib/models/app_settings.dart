@@ -26,6 +26,9 @@ class AppSettings {
     this.contextSearch = true,
     this.desktopHotkey = true,
     this.watchCapture = true,
+    this.syncEnabled = false,
+    this.lanSyncEnabled = false,
+    this.sharedThreadsEnabled = false,
     this.suggestLinks = true,
     this.suggestTags = true,
     this.savedPlaces = const {},
@@ -65,6 +68,9 @@ class AppSettings {
   final bool contextSearch;
   final bool desktopHotkey;
   final bool watchCapture;
+  final bool syncEnabled;
+  final bool lanSyncEnabled;
+  final bool sharedThreadsEnabled;
   final bool suggestLinks;
   final bool suggestTags;
   final Map<String, String> savedPlaces;
@@ -98,6 +104,9 @@ class AppSettings {
     bool? contextSearch,
     bool? desktopHotkey,
     bool? watchCapture,
+    bool? syncEnabled,
+    bool? lanSyncEnabled,
+    bool? sharedThreadsEnabled,
     bool? suggestLinks,
     bool? suggestTags,
     Map<String, String>? savedPlaces,
@@ -128,6 +137,9 @@ class AppSettings {
       contextSearch: contextSearch ?? this.contextSearch,
       desktopHotkey: desktopHotkey ?? this.desktopHotkey,
       watchCapture: watchCapture ?? this.watchCapture,
+      syncEnabled: syncEnabled ?? this.syncEnabled,
+      lanSyncEnabled: lanSyncEnabled ?? this.lanSyncEnabled,
+      sharedThreadsEnabled: sharedThreadsEnabled ?? this.sharedThreadsEnabled,
       suggestLinks: suggestLinks ?? this.suggestLinks,
       suggestTags: suggestTags ?? this.suggestTags,
       savedPlaces: savedPlaces ?? this.savedPlaces,
@@ -160,6 +172,9 @@ class AppSettings {
       'contextSearch': contextSearch,
       'desktopHotkey': desktopHotkey,
       'watchCapture': watchCapture,
+      'syncEnabled': syncEnabled,
+      'lanSyncEnabled': lanSyncEnabled,
+      'sharedThreadsEnabled': sharedThreadsEnabled,
       'suggestLinks': suggestLinks,
       'suggestTags': suggestTags,
       'savedPlaces': savedPlaces,
@@ -193,6 +208,9 @@ class AppSettings {
       contextSearch: map['contextSearch'] as bool? ?? true,
       desktopHotkey: map['desktopHotkey'] as bool? ?? true,
       watchCapture: map['watchCapture'] as bool? ?? true,
+      syncEnabled: map['syncEnabled'] as bool? ?? false,
+      lanSyncEnabled: map['lanSyncEnabled'] as bool? ?? false,
+      sharedThreadsEnabled: map['sharedThreadsEnabled'] as bool? ?? false,
       suggestLinks: map['suggestLinks'] as bool? ?? true,
       suggestTags: map['suggestTags'] as bool? ?? true,
       savedPlaces: {

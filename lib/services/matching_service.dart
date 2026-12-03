@@ -168,6 +168,14 @@ class MatchingService {
       }
     }
 
+    final app = current[ContextKeys.activeApp];
+    final savedApp = saved[ContextKeys.activeApp];
+    if (app is String && savedApp is String) {
+      weighted += app == savedApp ? 0.1 : 0;
+      weight += 0.1;
+      if (app == savedApp) reasons.add('Same active app');
+    }
+
     if (weight == 0) {
       return (score: null, reasons: reasons);
     }

@@ -83,10 +83,11 @@ Future<void> showImportThreadDialog(BuildContext context, WidgetRef ref) async {
 
   final messenger = ScaffoldMessenger.of(context);
   try {
-    final thread = await ref
+    final storage = ref.read(storageServiceProvider);
+    final imported = await ref
         .read(shareServiceProvider)
-        .importPayload(payload, passphrase);
-    await ref.read(storageServiceProvider).saveThread(thread);
+        .readPayload(payload, passphrase: passphrase);
+    await storage.saveCapture(imported.thread, imported.media);
     ref.invalidate(activeThreadsProvider);
     messenger.showSnackBar(
       const SnackBar(
