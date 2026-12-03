@@ -11,6 +11,8 @@ val releaseProperties = Properties().apply {
     if (signingFile.isFile) signingFile.inputStream().use(::load)
 }
 
+val withWear = providers.gradleProperty("withWear").orNull == "true"
+
 android {
     namespace = "com.ghostthread.ghost_thread"
     compileSdk = 37
@@ -23,7 +25,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    if (withWear) {
+        sourceSets.getByName("main").java.srcDir("src/wearIntegration/kotlin")
+    }
+
     defaultConfig {
+        manifestPlaceholders["ghostWearEnabled"] = withWear.toString()
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.ghostthread.ghost_thread"
         // You can update the following values to match your application needs.
@@ -74,5 +81,8 @@ flutter {
 }
 
 dependencies {
+    if (withWear) {
+        implementation("com.google.android.gms:play-services-wearable:19.0.0")
+    }
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

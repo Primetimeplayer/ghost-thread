@@ -7,6 +7,7 @@ import '../providers/service_providers.dart';
 import '../providers/settings_provider.dart';
 import '../providers/thread_providers.dart';
 import '../screens/thread_edit_screen.dart';
+import '../services/automation_service.dart';
 import '../services/background_runtime.dart';
 import '../services/resurface_learning.dart';
 import '../services/resurfacing_service.dart';
@@ -24,11 +25,26 @@ class _ResurfaceWatcherState extends ConsumerState<ResurfaceWatcher>
     with WidgetsBindingObserver {
   bool _isChecking = false;
   Timer? _foregroundHeartbeat;
+  Timer? _desktopReminders;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (AutomationService.desktop) {
+      _desktopReminders = Timer.periodic(BackgroundRuntime.interval, (_) async {
+        if (WidgetsBinding.instance.lifecycleState ==
+                AppLifecycleState.resumed ||
+            !ref.read(settingsProvider).backgroundResurfacing) {
+          return;
+        }
+        try {
+          await BackgroundRuntime.run(notificationsReady: true);
+        } on Object {
+          debugPrint('Desktop reminders could not finish.');
+        }
+      });
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _foreground();
     });
@@ -37,6 +53,7 @@ class _ResurfaceWatcherState extends ConsumerState<ResurfaceWatcher>
   @override
   void dispose() {
     _foregroundHeartbeat?.cancel();
+    _desktopReminders?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

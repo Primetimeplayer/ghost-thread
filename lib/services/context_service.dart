@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../models/app_settings.dart';
+import 'automation_service.dart';
 import 'coarse_place.dart';
 import 'storage_service.dart';
 
@@ -15,6 +16,7 @@ abstract final class ContextKeys {
   static const timeZoneName = 'timeZoneName';
   static const platform = 'platform';
   static const deviceModel = 'deviceModel';
+  static const activeApp = 'activeApp';
   static const batteryLevel = 'batteryLevel';
   static const batteryState = 'batteryState';
   static const place = CoarsePlace.key;
@@ -82,6 +84,7 @@ class ContextService {
   Future<Map<String, dynamic>> _deviceContext() async {
     final platform = kIsWeb ? 'web' : defaultTargetPlatform.name;
     String? model;
+    String? activeApp;
     try {
       if (kIsWeb) {
         model = (await _deviceInfo.webBrowserInfo).browserName.name;
@@ -92,15 +95,26 @@ class ContextService {
             model = '${info.manufacturer} ${info.model}'.trim();
           case TargetPlatform.iOS:
             model = (await _deviceInfo.iosInfo).utsname.machine;
+          case TargetPlatform.macOS:
+            model = (await _deviceInfo.macOsInfo).model;
+          case TargetPlatform.windows:
+            model = (await _deviceInfo.windowsInfo).productName;
+          case TargetPlatform.linux:
+            model = (await _deviceInfo.linuxInfo).id;
           default:
             break;
         }
+      }
+      if (AutomationService.desktop) {
+        activeApp = await AutomationService.activeApp();
       }
     } on Object {
       // The OS remains a usable signal when its device model is unavailable.
     }
     return {
       ContextKeys.platform: platform,
+      if (activeApp != null && activeApp.isNotEmpty)
+        ContextKeys.activeApp: activeApp,
       if (model != null && model.isNotEmpty) ContextKeys.deviceModel: model,
     };
   }

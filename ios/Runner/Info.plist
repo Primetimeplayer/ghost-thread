@@ -36,6 +36,8 @@
 	<array><string>com.ghostthread.resurface</string></array>
 	<key>UIBackgroundModes</key>
 	<array><string>fetch</string></array>
+	<key>FlutterDeepLinkingEnabled</key>
+	<false/>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

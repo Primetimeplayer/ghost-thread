@@ -19,7 +19,9 @@ import 'thread_detail_screen.dart';
 
 /// Lists every active ghost thread, newest first, with search.
 class HomeScreen extends ConsumerStatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.showRelevantOnOpen = false});
+
+  final bool showRelevantOnOpen;
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
@@ -34,6 +36,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   String? _tag;
   bool _archived = false;
   bool _isMatching = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.showRelevantOnOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _findRelevantThreads();
+      });
+    }
+  }
 
   @override
   void dispose() {

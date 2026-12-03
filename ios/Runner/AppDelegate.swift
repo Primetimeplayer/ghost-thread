@@ -1,14 +1,17 @@
+import AppIntents
 import Flutter
 import UIKit
 import Speech
 import UniformTypeIdentifiers
 import UserNotifications
+import WatchConnectivity
 import flutter_local_notifications
 import home_widget
 import workmanager_apple
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, UIDocumentPickerDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, UIDocumentPickerDelegate, WCSessionDelegate {
+  private var watchEngines: [String: FlutterEngine] = [:]
   private var fileReply: FlutterResult?
   private var fileLimit = 0
   private var recognition: SFSpeechRecognitionTask?
@@ -17,6 +20,10 @@ import workmanager_apple
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    if WCSession.isSupported() {
+      WCSession.default.delegate = self
+      WCSession.default.activate()
+    }
     UNUserNotificationCenter.current().delegate = self
     FlutterLocalNotificationsPlugin.setPluginRegistrantCallback { registry in
       GeneratedPluginRegistrant.register(with: registry)
@@ -67,6 +74,7 @@ import workmanager_apple
       self?.transcribe(path: path, result: result)
     }
 
+    GhostAutomationBridge.install(engineBridge.applicationRegistrar.messenger())
     let files = FlutterMethodChannel(
       name: "ghostthread/files", binaryMessenger: engineBridge.applicationRegistrar.messenger()
     )
@@ -78,6 +86,76 @@ import workmanager_apple
       self?.openDocument(limit: limit, result: result)
     }
 
+  }
+
+  func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {}
+  func sessionDidBecomeInactive(_ session: WCSession) {}
+  func sessionDidDeactivate(_ session: WCSession) { session.activate() }
+
+  func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+    guard let id = userInfo["id"] as? String, UUID(uuidString: id) != nil,
+          let thought = userInfo["text"] as? String, thought.utf16.count <= 4_000 else { return }
+    DispatchQueue.main.async { self.deliverWatch(id: id, content: ["id": id, "text": thought]) }
+  }
+
+  func session(_ session: WCSession, didReceive file: WCSessionFile) {
+    guard let id = file.metadata?["id"] as? String, UUID(uuidString: id) != nil,
+          let handle = try? FileHandle(forReadingFrom: file.fileURL) else { return }
+    defer { try? handle.close() }
+    guard let bytes = try? handle.read(upToCount: 5_000_000), !bytes.isEmpty,
+          bytes.count < 5_000_000 else { return }
+    DispatchQueue.main.async {
+      self.deliverWatch(id: id, content: ["id": id, "audio": FlutterStandardTypedData(bytes: bytes)], audio: bytes)
+    }
+  }
+
+  private func deliverWatch(id: String, content: [String: Any], audio: Data? = nil) {
+    guard watchEngines[id] == nil else { return }
+    let engine = FlutterEngine(name: "ghostwatch-\(id)", project: nil, allowHeadlessExecution: true)
+    var background: UIBackgroundTaskIdentifier = .invalid
+    func finish() {
+      if self.watchEngines.removeValue(forKey: id) != nil { engine.destroyContext() }
+      if background != .invalid {
+        UIApplication.shared.endBackgroundTask(background)
+        background = .invalid
+      }
+    }
+    watchEngines[id] = engine
+    background = UIApplication.shared.beginBackgroundTask(expirationHandler: finish)
+    guard engine.run(withEntrypoint: "watchInbox") else { finish(); return }
+    GeneratedPluginRegistrant.register(with: engine)
+    let inbox = FlutterMethodChannel(name: "ghostthread/watch_inbox", binaryMessenger: engine.binaryMessenger)
+    inbox.setMethodCallHandler { call, result in
+      switch call.method {
+      case "delivery":
+        result(content)
+      case "offlineTranscript":
+        guard let audio,
+              let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
+          result(nil)
+          return
+        }
+        let source = cache.appendingPathComponent("ghost_voice_\(id).m4a")
+        do {
+          try audio.write(to: source, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+          if SFSpeechRecognizer.authorizationStatus() != .authorized {
+            try? FileManager.default.removeItem(at: source)
+            result(nil)
+            return
+          }
+          self.transcribe(path: source.path) { value in
+            try? FileManager.default.removeItem(at: source)
+            result(value)
+          }
+        } catch { result(nil) }
+      case "finished":
+        result(nil)
+        DispatchQueue.main.async { finish() }
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 24) { finish() }
   }
 
   private func openDocument(limit: Int, result: @escaping FlutterResult) {
@@ -162,5 +240,76 @@ import workmanager_apple
         DispatchQueue.main.asyncAfter(deadline: .now() + 14) { finish(nil) }
       }
     }
+  }
+}
+
+@MainActor
+enum GhostAutomationBridge {
+  private static var channel: FlutterMethodChannel?
+  private static var queue: [[String: String]] = []
+  private static var ready = false
+
+  static func install(_ messenger: FlutterBinaryMessenger) {
+    let next = FlutterMethodChannel(name: "ghostthread/automation", binaryMessenger: messenger)
+    next.setMethodCallHandler { call, reply in
+      guard call.method == "pending" else {
+        reply(FlutterMethodNotImplemented)
+        return
+      }
+      ready = true
+      reply(queue)
+      queue.removeAll()
+    }
+    channel = next
+  }
+
+  static func receive(_ type: String, _ value: String) {
+    guard value.utf16.count <= (type == "link" ? 20_000 : 4_000) else { return }
+    let item = ["type": type, "value": value]
+    if ready { channel?.invokeMethod("receive", arguments: item) }
+    else if queue.count < 8 { queue.append(item) }
+  }
+}
+
+@available(iOS 16, *)
+struct CaptureThoughtIntent: AppIntent {
+  static let title: LocalizedStringResource = "Capture thought"
+  static let openAppWhenRun = true
+
+  @Parameter(title: "Thought")
+  var thought: String
+
+  @MainActor
+  func perform() async throws -> some IntentResult {
+    GhostAutomationBridge.receive("capture", thought)
+    return .result()
+  }
+}
+
+@available(iOS 16, *)
+struct ShowRelevantThoughtsIntent: AppIntent {
+  static let title: LocalizedStringResource = "Show relevant thoughts"
+  static let openAppWhenRun = true
+
+  @MainActor
+  func perform() async throws -> some IntentResult {
+    GhostAutomationBridge.receive("relevant", "")
+    return .result()
+  }
+}
+
+@available(iOS 16, *)
+struct GhostThreadShortcuts: AppShortcutsProvider {
+  static var appShortcuts: [AppShortcut] {
+    AppShortcut(
+      intent: CaptureThoughtIntent(),
+      phrases: ["Capture a thought in \(\.applicationName)"],
+      shortTitle: "Capture thought", systemImageName: "square.and.pencil"
+    )
+    AppShortcut(
+      intent: ShowRelevantThoughtsIntent(),
+      phrases: ["Show relevant thoughts in \(\.applicationName)"],
+      shortTitle: "Relevant thoughts", systemImageName: "sparkle.magnifyingglass"
+    )
   }
 }

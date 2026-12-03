@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -5,6 +6,7 @@ import '../models/app_settings.dart';
 import '../providers/service_providers.dart';
 import '../providers/settings_provider.dart';
 import '../providers/thread_providers.dart';
+import '../services/automation_service.dart';
 import '../services/background_runtime.dart';
 import '../services/context_service.dart';
 import '../services/crypto_service.dart';
@@ -80,7 +82,7 @@ class SettingsScreen extends ConsumerWidget {
               }
             },
           ),
-          if (BackgroundRuntime.supported) ...[
+          if (BackgroundRuntime.supported || AutomationService.desktop) ...[
             SwitchListTile(
               title: const Text('Background notifications'),
               value: settings.backgroundResurfacing,
@@ -234,6 +236,27 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const Divider(),
           const _SectionHeader(title: 'Capture'),
+          if (AutomationService.desktop)
+            SwitchListTile(
+              title: const Text('Global quick capture shortcut'),
+              subtitle: Text(
+                defaultTargetPlatform == TargetPlatform.macOS
+                    ? '⌘⇧G'
+                    : 'Ctrl+Shift+G',
+              ),
+              value: settings.desktopHotkey,
+              onChanged: (value) async {
+                await AutomationService.setHotkey(value);
+                await notifier.replace(settings.copyWith(desktopHotkey: value));
+              },
+            ),
+          if (BackgroundRuntime.supported)
+            SwitchListTile(
+              title: const Text('Accept captures from a paired watch'),
+              value: settings.watchCapture,
+              onChanged: (value) =>
+                  notifier.replace(settings.copyWith(watchCapture: value)),
+            ),
           SwitchListTile(
             title: const Text('Voice capture'),
             value: settings.voiceCapture,

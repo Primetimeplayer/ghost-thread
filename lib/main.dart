@@ -7,6 +7,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quick_actions/quick_actions.dart';
 
 import 'models/app_settings.dart';
+import 'models/ghost_thread.dart';
+
+import 'package:uuid/uuid.dart';
+
+import 'services/automation_service.dart';
+import 'services/context_service.dart';
+import 'services/embedding_service.dart';
 import 'providers/settings_provider.dart';
 import 'providers/thread_providers.dart';
 import 'screens/capture_screen.dart';
@@ -20,9 +27,13 @@ import 'services/private_store.dart';
 import 'services/resurface_learning.dart';
 import 'services/settings_service.dart';
 import 'services/storage_service.dart';
+import 'services/watch_inbox.dart';
 import 'widgets/resurface_watcher.dart';
 
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+
+@pragma('vm:entry-point')
+Future<void> watchInbox() => receiveFromWatch();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -52,6 +63,52 @@ Future<void> main() async {
   final action = launch == null ? null : SurfaceAction.fromResponse(launch);
   if (action != null) unawaited(_handleAction(action));
   unawaited(_startPlatformFeatures(settings.load()));
+  unawaited(
+    AutomationService.start((request) {
+      switch (request.origin) {
+        case CaptureOrigin.draft:
+          _navigate(
+            CaptureScreen(initialText: request.text, initialTags: request.tags),
+          );
+        case CaptureOrigin.relevant:
+          _navigate(const HomeScreen(showRelevantOnOpen: true));
+        case CaptureOrigin.watch:
+          if (settings.load().watchCapture) {
+            unawaited(_saveWatchCapture(request, storage, settings.load()));
+          }
+      }
+    }),
+  );
+  unawaited(AutomationService.setHotkey(settings.load().desktopHotkey));
+}
+
+Future<void> _saveWatchCapture(
+  CaptureRequest request,
+  StorageService storage,
+  AppSettings settings,
+) async {
+  try {
+    const embeddings = EmbeddingService();
+    final signals = await ContextService(storage: storage)
+        .captureContext(settings: settings);
+    await storage.saveThread(
+      GhostThread(
+        id: const Uuid().v4(),
+        content: request.text,
+        createdAt: DateTime.now(),
+        embedding: embeddings.embed(request.text),
+        embeddingVersion: embeddings.version,
+        contextAtCreation: signals,
+        tags: request.tags,
+      ),
+    );
+    await const HomeWidgetService().refresh(
+      activeThreads: await storage.getActiveThreads(),
+      hidePreview: settings.hidePreviews,
+    );
+  } on Object {
+    debugPrint('Could not save a watch thought.');
+  }
 }
 
 Future<void> _startPlatformFeatures(AppSettings settings) async {
@@ -107,9 +164,15 @@ Future<void> _handleAction(SurfaceAction action) async {
 }
 
 void _navigate(Widget screen) {
-  void open() => appNavigatorKey.currentState?.push(
-    MaterialPageRoute<void>(builder: (_) => screen),
-  );
+  void open() {
+    final route = appNavigatorKey.currentState?.push(
+      MaterialPageRoute<void>(builder: (_) => screen),
+    );
+    if (route != null && screen is CaptureScreen && AutomationService.desktop) {
+      unawaited(route.then((_) => AutomationService.endQuickCapture()));
+    }
+  }
+
   if (appNavigatorKey.currentState != null) {
     open();
   } else {

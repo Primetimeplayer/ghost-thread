@@ -16,16 +16,23 @@ import '../services/embedding_service.dart';
 import '../services/storage_service.dart';
 
 class CaptureScreen extends ConsumerStatefulWidget {
-  const CaptureScreen({super.key, this.startVoice = false});
+  const CaptureScreen({
+    super.key,
+    this.startVoice = false,
+    this.initialText = '',
+    this.initialTags = const [],
+  });
 
   final bool startVoice;
+  final String initialText;
+  final List<String> initialTags;
 
   @override
   ConsumerState<CaptureScreen> createState() => _CaptureScreenState();
 }
 
 class _CaptureScreenState extends ConsumerState<CaptureScreen> {
-  final _controller = TextEditingController();
+  late final _controller = TextEditingController(text: widget.initialText);
   late final _media = CaptureMediaService();
   AttachmentData? _photo;
   bool _isSaving = false;
@@ -158,6 +165,7 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
         content: content,
         createdAt: DateTime.now(),
         contextAtCreation: signals,
+        tags: widget.initialTags,
         embedding: embeddings.embed(content),
         embeddingVersion: embeddings.version,
         attachments: attachments.map((data) => data.attachment).toList(),
@@ -239,6 +247,14 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
                   ),
                 ),
               ),
+              if (widget.initialTags.isNotEmpty)
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final tag in widget.initialTags)
+                      Chip(label: Text(tag)),
+                  ],
+                ),
               if (_photo case final photo?)
                 ListTile(
                   leading: Image.memory(

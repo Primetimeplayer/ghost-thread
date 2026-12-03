@@ -24,3 +24,7 @@ plugins {
 }
 
 include(":app")
+
+if (providers.gradleProperty("withWear").orNull == "true") {
+    include(":wear")
+}

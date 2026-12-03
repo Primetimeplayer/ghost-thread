@@ -24,6 +24,8 @@ class AppSettings {
     this.offlineTranscript = true,
     this.photoCapture = true,
     this.contextSearch = true,
+    this.desktopHotkey = true,
+    this.watchCapture = true,
     this.suggestLinks = true,
     this.suggestTags = true,
     this.savedPlaces = const {},
@@ -61,6 +63,8 @@ class AppSettings {
   final bool offlineTranscript;
   final bool photoCapture;
   final bool contextSearch;
+  final bool desktopHotkey;
+  final bool watchCapture;
   final bool suggestLinks;
   final bool suggestTags;
   final Map<String, String> savedPlaces;
@@ -92,6 +96,8 @@ class AppSettings {
     bool? offlineTranscript,
     bool? photoCapture,
     bool? contextSearch,
+    bool? desktopHotkey,
+    bool? watchCapture,
     bool? suggestLinks,
     bool? suggestTags,
     Map<String, String>? savedPlaces,
@@ -120,6 +126,8 @@ class AppSettings {
       offlineTranscript: offlineTranscript ?? this.offlineTranscript,
       photoCapture: photoCapture ?? this.photoCapture,
       contextSearch: contextSearch ?? this.contextSearch,
+      desktopHotkey: desktopHotkey ?? this.desktopHotkey,
+      watchCapture: watchCapture ?? this.watchCapture,
       suggestLinks: suggestLinks ?? this.suggestLinks,
       suggestTags: suggestTags ?? this.suggestTags,
       savedPlaces: savedPlaces ?? this.savedPlaces,
@@ -150,6 +158,8 @@ class AppSettings {
       'offlineTranscript': offlineTranscript,
       'photoCapture': photoCapture,
       'contextSearch': contextSearch,
+      'desktopHotkey': desktopHotkey,
+      'watchCapture': watchCapture,
       'suggestLinks': suggestLinks,
       'suggestTags': suggestTags,
       'savedPlaces': savedPlaces,
@@ -181,6 +191,8 @@ class AppSettings {
       offlineTranscript: map['offlineTranscript'] as bool? ?? true,
       photoCapture: map['photoCapture'] as bool? ?? true,
       contextSearch: map['contextSearch'] as bool? ?? true,
+      desktopHotkey: map['desktopHotkey'] as bool? ?? true,
+      watchCapture: map['watchCapture'] as bool? ?? true,
       suggestLinks: map['suggestLinks'] as bool? ?? true,
       suggestTags: map['suggestTags'] as bool? ?? true,
       savedPlaces: {

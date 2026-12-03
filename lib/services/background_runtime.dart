@@ -45,13 +45,17 @@ class BackgroundRuntime {
     );
   }
 
-  static Future<void> run() async {
+  static Future<void> run({bool notificationsReady = false}) async {
     final runtime = await _open();
     final settings = runtime.settings.load();
     if (!settings.backgroundResurfacing || !settings.resurface) return;
     if (await runtime.resurfacing.hasForeground(DateTime.now())) return;
     final notifications = NotificationService.instance;
-    await notifications.init(onBackgroundAction: notificationBackgroundAction);
+    if (!notificationsReady) {
+      await notifications.init(
+        onBackgroundAction: notificationBackgroundAction,
+      );
+    }
     final delivery = await runtime.resurfacing.checkAndResurface(
       settings: settings,
       channel: SurfaceChannel.notification,
