@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../models/ghost_thread.dart';
+import 'coarse_place.dart';
 import 'context_service.dart';
 import 'embedding_service.dart';
 
@@ -31,14 +32,7 @@ class ThreadMatch {
 
 /// Ranks threads against the current moment.
 ///
-/// Scoring is deliberately simple and explainable:
-///
-/// * Content: cosine similarity of the query embedding, clamped to 0..1.
-/// * Context: weighted average of time-of-day closeness (0.4), same weekday
-///   (0.3), battery-level closeness (0.15) and location proximity (0.15).
-///   Missing signals are left out instead of counting as a mismatch.
-/// * Final score: 0.65 * content + 0.35 * context, renormalized over whichever
-///   parts are available.
+/// Combines cosine similarity with time, battery, coarse place and device.
 class MatchingService {
   MatchingService({this.embeddings = const EmbeddingService()});
 
@@ -54,6 +48,7 @@ class MatchingService {
     required Map<String, dynamic> context,
     List<double> currentEmbedding = const <double>[],
     int limit = 5,
+    Set<String> focusSources = const {},
   }) {
     final matches = <ThreadMatch>[];
 
@@ -62,7 +57,10 @@ class MatchingService {
         continue;
       }
 
-      final embeddingScore = currentEmbedding.isEmpty || thread.embedding.isEmpty
+      final embeddingScore =
+          focusSources.contains(thread.id) ||
+              currentEmbedding.every((value) => value == 0) ||
+              thread.embedding.every((value) => value == 0)
           ? null
           : embeddings
                 .cosineSimilarity(currentEmbedding, thread.embedding)
@@ -131,24 +129,39 @@ class MatchingService {
       }
     }
 
-    final latitude = _asDouble(current[ContextKeys.latitude]);
-    final longitude = _asDouble(current[ContextKeys.longitude]);
-    final savedLatitude = _asDouble(saved[ContextKeys.latitude]);
-    final savedLongitude = _asDouble(saved[ContextKeys.longitude]);
-    if (latitude != null &&
-        longitude != null &&
-        savedLatitude != null &&
-        savedLongitude != null) {
-      final distanceKm = _distanceKm(
-        latitude,
-        longitude,
-        savedLatitude,
-        savedLongitude,
-      );
-      weighted += 0.15 * (1 - distanceKm / 10).clamp(0.0, 1.0);
+    final place = CoarsePlace.sanitize(current)[ContextKeys.place] as String?;
+    final savedPlace =
+        CoarsePlace.sanitize(saved)[ContextKeys.place] as String?;
+    if (place != null && savedPlace != null) {
+      final distance = CoarsePlace.distanceKm(place, savedPlace);
+      weighted += 0.15 * (1 - distance / 10).clamp(0.0, 1.0);
       weight += 0.15;
-      if (distanceKm <= 2) {
-        reasons.add('nearby');
+      if (distance <= 2) reasons.add('nearby area');
+    }
+
+    final platform = current[ContextKeys.platform];
+    final savedPlatform = saved[ContextKeys.platform];
+    if (platform is String && savedPlatform is String) {
+      final model = current[ContextKeys.deviceModel];
+      final savedModel = saved[ContextKeys.deviceModel];
+      final sameModel = model is String && model == savedModel;
+      final deviceScore = platform != savedPlatform
+          ? 0.0
+          : (sameModel ? 1.0 : 0.6);
+      weighted += 0.2 * deviceScore;
+      weight += 0.2;
+      if (platform == savedPlatform) {
+        reasons.add(sameModel ? 'same device model' : 'same platform');
+      }
+    }
+
+    final batteryState = current[ContextKeys.batteryState];
+    final savedState = saved[ContextKeys.batteryState];
+    if (batteryState is String && savedState is String) {
+      weighted += batteryState == savedState ? 0.1 : 0;
+      weight += 0.1;
+      if (batteryState == savedState && batteryState == 'charging') {
+        reasons.add('charging again');
       }
     }
 
@@ -168,31 +181,9 @@ class MatchingService {
     if (contextScore == null) {
       return embeddingScore;
     }
-    return (embeddingScore * embeddingWeight +
-            contextScore * contextWeight) /
+    return (embeddingScore * embeddingWeight + contextScore * contextWeight) /
         (embeddingWeight + contextWeight);
   }
 
-  /// Flat-earth distance, accurate enough for a few kilometres.
-  static double _distanceKm(
-    double latitudeA,
-    double longitudeA,
-    double latitudeB,
-    double longitudeB,
-  ) {
-    const kmPerDegreeLatitude = 111.32;
-    final deltaLatitude = (latitudeA - latitudeB) * kmPerDegreeLatitude;
-    final deltaLongitude =
-        (longitudeA - longitudeB) *
-        kmPerDegreeLatitude *
-        math.cos((latitudeA + latitudeB) / 2 * math.pi / 180);
-    return math.sqrt(
-      deltaLatitude * deltaLatitude + deltaLongitude * deltaLongitude,
-    );
-  }
-
   static int? _asInt(Object? value) => value is num ? value.toInt() : null;
-
-  static double? _asDouble(Object? value) =>
-      value is num ? value.toDouble() : null;
 }

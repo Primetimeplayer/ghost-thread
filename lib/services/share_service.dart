@@ -31,10 +31,7 @@ class ShareService {
   }
 
   /// Decrypts [payload] and returns it as a fresh local thread.
-  Future<GhostThread> importPayload(
-    String payload,
-    String passphrase,
-  ) async {
+  Future<GhostThread> importPayload(String payload, String passphrase) async {
     final trimmed = payload.trim();
     final blob = trimmed.startsWith(payloadPrefix)
         ? trimmed.substring(payloadPrefix.length)

@@ -39,6 +39,5 @@ final resurfacingServiceProvider = Provider<ResurfacingService>((ref) {
     storage: ref.watch(storageServiceProvider),
     context: ref.watch(contextServiceProvider),
     matching: ref.watch(matchingServiceProvider),
-    notifications: ref.watch(notificationServiceProvider),
   );
 });

@@ -38,9 +38,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   void _openCapture() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const CaptureScreen()),
-    );
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const CaptureScreen()));
   }
 
   void _clearSearch() {
@@ -122,9 +121,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           Navigator.of(sheetContext).pop();
                           Navigator.of(context).push(
                             MaterialPageRoute<void>(
-                              builder: (_) => ThreadDetailScreen(
-                                threadId: match.thread.id,
-                              ),
+                              builder: (_) =>
+                                  ThreadDetailScreen(threadId: match.thread.id),
                             ),
                           );
                         },
@@ -280,9 +278,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             tooltip: 'Settings',
             onPressed: () {
               Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const SettingsScreen(),
-                ),
+                MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
               );
             },
           ),
@@ -293,71 +289,84 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           const InstallBanner(),
           Expanded(
             child: threads.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => _ErrorState(message: error.toString()),
-        data: (items) {
-          if (items.isEmpty) {
-            return _EmptyState(onCapture: _openCapture);
-          }
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (error, _) => _ErrorState(message: error.toString()),
+              data: (items) {
+                if (items.isEmpty) {
+                  return _EmptyState(onCapture: _openCapture);
+                }
 
-          final visible = _filterThreads(items, embeddings);
+                final visible = _filterThreads(items, embeddings);
 
-          return Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                child: _buildSearchField(),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: FilledButton.tonalIcon(
-                    onPressed: _isMatching ? null : _findRelevantThreads,
-                    icon: _isMatching
-                        ? const SizedBox.square(
-                            dimension: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.travel_explore),
-                    label: const Text('Find relevant threads'),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: visible.isEmpty
-                    ? _NoMatches(query: _query.trim(), onClear: _clearSearch)
-                    : ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-                        itemCount: visible.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (context, index) {
-                          final thread = visible[index];
-                          return Dismissible(
-                            key: ValueKey<String>(thread.id),
-                            direction: DismissDirection.endToStart,
-                            background: _SwipeBackground(),
-                            confirmDismiss: (_) => _dismissThread(thread),
-                            child: _ThreadCard(
-                              thread: thread,
-                              subtitle: _dateFormat.format(thread.createdAt),
-                              surfaceLabel: _surfaceLabel(thread),
-                              onLongPress: () {
-                                _showSimilarThreads(
-                                  context,
-                                  thread,
-                                  items,
-                                  embeddings,
+                return Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                      child: _buildSearchField(),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: FilledButton.tonalIcon(
+                          onPressed: _isMatching ? null : _findRelevantThreads,
+                          icon: _isMatching
+                              ? const SizedBox.square(
+                                  dimension: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.travel_explore),
+                          label: const Text('Find relevant threads'),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: visible.isEmpty
+                          ? _NoMatches(
+                              query: _query.trim(),
+                              onClear: _clearSearch,
+                            )
+                          : ListView.separated(
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                16,
+                                16,
+                                96,
+                              ),
+                              itemCount: visible.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: 8),
+                              itemBuilder: (context, index) {
+                                final thread = visible[index];
+                                return Dismissible(
+                                  key: ValueKey<String>(thread.id),
+                                  direction: DismissDirection.endToStart,
+                                  background: _SwipeBackground(),
+                                  confirmDismiss: (_) => _dismissThread(thread),
+                                  child: _ThreadCard(
+                                    thread: thread,
+                                    subtitle: _dateFormat.format(
+                                      thread.createdAt,
+                                    ),
+                                    surfaceLabel: _surfaceLabel(thread),
+                                    onLongPress: () {
+                                      _showSimilarThreads(
+                                        context,
+                                        thread,
+                                        items,
+                                        embeddings,
+                                      );
+                                    },
+                                  ),
                                 );
                               },
                             ),
-                          );
-                        },
-                      ),
-              ),
-            ],
-          );
-        },
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ],
@@ -576,7 +585,9 @@ class _NoMatches extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              query.isEmpty ? 'No thoughts to show.' : 'No thoughts match "$query".',
+              query.isEmpty
+                  ? 'No thoughts to show.'
+                  : 'No thoughts match "$query".',
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
@@ -616,7 +627,10 @@ class _EmptyState extends StatelessWidget {
               color: theme.colorScheme.primary,
             ),
             const SizedBox(height: 16),
-            Text('Nothing haunting you yet', style: theme.textTheme.titleMedium),
+            Text(
+              'Nothing haunting you yet',
+              style: theme.textTheme.titleMedium,
+            ),
             const SizedBox(height: 8),
             Text(
               'Capture the thought you keep putting off. GhostThread will '

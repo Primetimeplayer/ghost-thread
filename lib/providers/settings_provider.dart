@@ -52,6 +52,12 @@ class SettingsNotifier extends Notifier<AppSettings> {
     return _update(state.copyWith(useLocation: value));
   }
 
+  Future<void> setHidePreviews(bool value) =>
+      _update(state.copyWith(hidePreviews: value));
+
+  Future<void> setFocusText(String value) =>
+      _update(state.copyWith(focusText: value.trim()));
+
   Future<void> setUseDevice(bool value) {
     return _update(state.copyWith(useDevice: value));
   }

@@ -1,123 +1,89 @@
 import 'package:flutter/foundation.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive/hive.dart';
 
 import '../models/ghost_thread.dart';
 import 'embedding_service.dart';
+import 'private_store.dart';
 
-/// Local persistence for ghost threads, backed by a single Hive box.
-///
-/// Each thread is stored under its `id` as a JSON string, which keeps the
-/// schema flexible while later phases add fields.
+/// Local persistence for ghost threads, each serialized as JSON.
 class StorageService {
-  StorageService._(this._box, this._metaBox);
+  StorageService(this.store);
 
-  static const String _boxName = 'ghost_threads';
-  static const String _metaBoxName = 'ghost_meta';
-  static const String _embeddingBackfillKey = 'embedding_backfill_v1';
+  static const _embeddingBackfillKey = 'embedding_backfill_v1';
+  final PrivateStore store;
 
-  final Box<String> _box;
+  Future<T> threads<T>(Future<T> Function(Box<String>) action) =>
+      store.transaction(
+        (db) async => action(await db.box<String>(PrivateStore.threads)),
+      );
 
-  /// Small key/value box for migration flags.
-  final Box<dynamic> _metaBox;
+  Future<T> metadata<T>(Future<T> Function(Box<dynamic>) action) =>
+      store.transaction(
+        (db) async => action(await db.box<dynamic>(PrivateStore.meta)),
+      );
 
-  /// Opens the Hive boxes. Call once before the app starts.
-  static Future<StorageService> init() async {
-    await Hive.initFlutter();
-    final box = await Hive.openBox<String>(_boxName);
-    final metaBox = await Hive.openBox<dynamic>(_metaBoxName);
-    return StorageService._(box, metaBox);
-  }
+  Future<int> backfillEmbeddings(EmbeddingService embeddings) =>
+      store.transaction((db) async {
+        final flags = await db.box<dynamic>(PrivateStore.meta);
+        if (flags.get(_embeddingBackfillKey) == true) return 0;
+        final box = await db.box<String>(PrivateStore.threads);
+        final changes = <String, String>{};
+        for (final thread in _readAll(box)) {
+          if (thread.content.trim().isNotEmpty &&
+              thread.embedding.every((value) => value == 0)) {
+            changes[thread.id] = thread
+                .copyWith(embedding: embeddings.embed(thread.content))
+                .toJson();
+          }
+        }
+        await box.putAll(changes);
+        await flags.put(_embeddingBackfillKey, true);
+        return changes.length;
+      });
 
-  /// Fills in embeddings for threads saved before embeddings existed.
-  ///
-  /// Runs at most once, guarded by a flag in Hive. Threads that already have a
-  /// non-zero embedding are left untouched. Returns how many were updated.
-  Future<int> backfillEmbeddings(EmbeddingService embeddings) async {
-    if (_metaBox.get(_embeddingBackfillKey) == true) {
-      return 0;
-    }
+  Future<void> saveThread(GhostThread thread) =>
+      threads((box) => box.put(thread.id, thread.toJson()));
 
-    var updated = 0;
-    // Materialize first: writing to the box while iterating it is unsafe.
-    for (final thread in _readAll().toList(growable: false)) {
-      if (!_needsEmbedding(thread)) {
-        continue;
-      }
+  Future<void> updateThread(GhostThread thread) => saveThread(thread);
 
-      await updateThread(thread.copyWith(embedding: embeddings.embed(thread.content)));
-      updated++;
-    }
+  Future<GhostThread?> mutateThread(
+    String id,
+    GhostThread Function(GhostThread) update,
+  ) => threads((box) async {
+    final raw = box.get(id);
+    if (raw == null) return null;
+    final next = update(GhostThread.fromJson(raw));
+    await box.put(id, next.toJson());
+    return next;
+  });
 
-    await _metaBox.put(_embeddingBackfillKey, true);
-    return updated;
-  }
+  Future<List<GhostThread>> getAllThreads() => threads(
+    (box) async =>
+        _readAll(box).toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
+  );
 
-  static bool _needsEmbedding(GhostThread thread) {
-    if (thread.content.trim().isEmpty) {
-      return false;
-    }
-    if (thread.embedding.isEmpty) {
-      return true;
-    }
-    return thread.embedding.every((value) => value == 0);
-  }
+  Future<List<GhostThread>> getActiveThreads() async =>
+      (await getAllThreads()).where((thread) => thread.isActive).toList();
 
-  /// Saves a new thread, or replaces the stored thread with the same id.
-  Future<void> saveThread(GhostThread thread) {
-    return _box.put(thread.id, thread.toJson());
-  }
+  Future<GhostThread?> getThread(String id) => threads((box) async {
+    final raw = box.get(id);
+    return raw == null ? null : GhostThread.fromJson(raw);
+  });
 
-  /// Overwrites an existing thread.
-  Future<void> updateThread(GhostThread thread) {
-    return _box.put(thread.id, thread.toJson());
-  }
+  Future<void> clearThreads() => threads((box) async => box.clear());
 
-  /// Every stored thread, active or put to rest, newest first.
-  Future<List<GhostThread>> getAllThreads() async {
-    final threads = _readAll().toList()
-      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    return threads;
-  }
-
-  /// All threads that are still active, newest first.
-  Future<List<GhostThread>> getActiveThreads() async {
-    final threads = _readAll().where((thread) => thread.isActive).toList()
-      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    return threads;
-  }
-
-  /// A single thread by id, or `null` if it does not exist.
-  Future<GhostThread?> getThread(String id) async {
-    final raw = _box.get(id);
-    if (raw == null) {
-      return null;
-    }
-    return _decode(raw);
-  }
-
-  /// Deletes every stored thread. Only used by backup restore (replace mode).
-  Future<void> clearThreads() => _box.clear();
-
-  /// Hides a thread without removing it from storage.
   Future<void> softDeleteThread(String id) async {
-    final thread = await getThread(id);
-    if (thread == null) {
-      return;
-    }
-    await updateThread(thread.copyWith(isActive: false));
+    await mutateThread(id, (thread) => thread.copyWith(isActive: false));
   }
 
-  Iterable<GhostThread> _readAll() sync* {
-    for (final raw in _box.values) {
+  static Iterable<GhostThread> _readAll(Box<String> box) sync* {
+    for (final raw in box.values) {
       try {
-        yield _decode(raw);
-      } on Object catch (error) {
-        debugPrint('Skipping unreadable ghost thread: $error');
+        yield GhostThread.fromJson(raw);
+      } on FormatException {
+        debugPrint('Skipping an unreadable GhostThread record.');
       }
     }
-  }
-
-  GhostThread _decode(String raw) {
-    return GhostThread.fromJson(raw);
   }
 }

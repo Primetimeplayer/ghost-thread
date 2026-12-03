@@ -1,5 +1,27 @@
 import 'dart:convert';
 
+import '../services/coarse_place.dart';
+
+class ThreadNote {
+  const ThreadNote({required this.id, required this.text, required this.at});
+
+  final String id;
+  final String text;
+  final DateTime at;
+
+  Map<String, dynamic> toMap() => {
+    'id': id,
+    'text': text,
+    'at': at.toIso8601String(),
+  };
+
+  factory ThreadNote.fromMap(Map<String, dynamic> map) => ThreadNote(
+    id: map['id'] as String,
+    text: map['text'] as String,
+    at: DateTime.parse(map['at'] as String),
+  );
+}
+
 /// A thought the user started but has not finished or dismissed yet.
 class GhostThread {
   const GhostThread({
@@ -7,10 +29,13 @@ class GhostThread {
     required this.content,
     required this.createdAt,
     this.imagePath,
+    this.editedAt,
+    this.notes = const [],
     this.contextAtCreation = const <String, dynamic>{},
     this.embedding = const <double>[],
     this.isActive = true,
     this.lastSurfaced,
+    this.snoozedUntil,
     this.surfaceCount = 0,
   });
 
@@ -25,6 +50,8 @@ class GhostThread {
 
   /// When the thought was captured.
   final DateTime createdAt;
+  final DateTime? editedAt;
+  final List<ThreadNote> notes;
 
   /// Snapshot of the device context at capture time. Empty for now.
   final Map<String, dynamic> contextAtCreation;
@@ -37,6 +64,7 @@ class GhostThread {
 
   /// When the thread was last resurfaced by the app.
   final DateTime? lastSurfaced;
+  final DateTime? snoozedUntil;
 
   /// How many times the thread has been resurfaced.
   final int surfaceCount;
@@ -46,10 +74,13 @@ class GhostThread {
     String? content,
     String? imagePath,
     DateTime? createdAt,
+    DateTime? editedAt,
+    List<ThreadNote>? notes,
     Map<String, dynamic>? contextAtCreation,
     List<double>? embedding,
     bool? isActive,
     DateTime? lastSurfaced,
+    DateTime? snoozedUntil,
     int? surfaceCount,
   }) {
     return GhostThread(
@@ -57,10 +88,13 @@ class GhostThread {
       content: content ?? this.content,
       imagePath: imagePath ?? this.imagePath,
       createdAt: createdAt ?? this.createdAt,
+      editedAt: editedAt ?? this.editedAt,
+      notes: notes ?? this.notes,
       contextAtCreation: contextAtCreation ?? this.contextAtCreation,
       embedding: embedding ?? this.embedding,
       isActive: isActive ?? this.isActive,
       lastSurfaced: lastSurfaced ?? this.lastSurfaced,
+      snoozedUntil: snoozedUntil ?? this.snoozedUntil,
       surfaceCount: surfaceCount ?? this.surfaceCount,
     );
   }
@@ -71,10 +105,13 @@ class GhostThread {
       'content': content,
       'imagePath': imagePath,
       'createdAt': createdAt.toIso8601String(),
-      'contextAtCreation': contextAtCreation,
+      'editedAt': editedAt?.toIso8601String(),
+      'notes': notes.map((note) => note.toMap()).toList(),
+      'contextAtCreation': CoarsePlace.sanitize(contextAtCreation),
       'embedding': embedding,
       'isActive': isActive,
       'lastSurfaced': lastSurfaced?.toIso8601String(),
+      'snoozedUntil': snoozedUntil?.toIso8601String(),
       'surfaceCount': surfaceCount,
     };
   }
@@ -85,8 +122,15 @@ class GhostThread {
       content: map['content'] as String? ?? '',
       imagePath: map['imagePath'] as String?,
       createdAt: DateTime.parse(map['createdAt'] as String),
-      contextAtCreation: Map<String, dynamic>.from(
-        map['contextAtCreation'] as Map? ?? const <String, dynamic>{},
+      editedAt: DateTime.tryParse(map['editedAt'] as String? ?? ''),
+      notes: [
+        for (final note in map['notes'] as List? ?? const [])
+          ThreadNote.fromMap(Map<String, dynamic>.from(note as Map)),
+      ],
+      contextAtCreation: CoarsePlace.sanitize(
+        Map<String, dynamic>.from(
+          map['contextAtCreation'] as Map? ?? const <String, dynamic>{},
+        ),
       ),
       embedding:
           (map['embedding'] as List?)
@@ -97,6 +141,7 @@ class GhostThread {
       lastSurfaced: map['lastSurfaced'] == null
           ? null
           : DateTime.parse(map['lastSurfaced'] as String),
+      snoozedUntil: DateTime.tryParse(map['snoozedUntil'] as String? ?? ''),
       surfaceCount: map['surfaceCount'] as int? ?? 0,
     );
   }

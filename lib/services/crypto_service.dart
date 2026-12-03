@@ -95,7 +95,9 @@ class CryptoService {
       );
       return jsonDecode(utf8.decode(clearText)) as Map<String, dynamic>;
     } on SecretBoxAuthenticationError {
-      throw const CryptoException('Wrong passphrase, or the payload is damaged.');
+      throw const CryptoException(
+        'Wrong passphrase, or the payload is damaged.',
+      );
     } on CryptoException {
       rethrow;
     } on Object {

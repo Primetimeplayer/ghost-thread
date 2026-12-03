@@ -34,7 +34,7 @@ final embeddingServiceProvider = Provider<EmbeddingService>((ref) {
 
 /// Ambient context capture (time, battery, place, device).
 final contextServiceProvider = Provider<ContextService>((ref) {
-  return ContextService();
+  return ContextService(storage: ref.watch(storageServiceProvider));
 });
 
 /// Ranks active threads against the current context and a query embedding.

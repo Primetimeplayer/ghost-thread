@@ -11,6 +11,7 @@ import 'screens/thread_detail_screen.dart';
 import 'services/embedding_service.dart';
 import 'services/home_widget_service.dart';
 import 'services/notification_service.dart';
+import 'services/private_store.dart';
 import 'services/settings_service.dart';
 import 'services/storage_service.dart';
 import 'widgets/resurface_watcher.dart';
@@ -20,8 +21,9 @@ final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final storage = await StorageService.init();
-  final settings = await SettingsService.init();
+  final store = await PrivateStore.open();
+  final storage = StorageService(store);
+  final settings = await SettingsService.init(store);
 
   // One-time, silent fix-up for threads captured before embeddings existed.
   // Failures here must never block startup.
@@ -64,7 +66,9 @@ Future<void> _listenForWidgetTaps() async {
     final initial = await HomeWidget.initiallyLaunchedFromHomeWidget();
     final initialId = HomeWidgetService.threadIdFromUri(initial);
     if (initialId != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _openThread(initialId));
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _openThread(initialId),
+      );
     }
 
     HomeWidget.widgetClicked.listen((uri) {

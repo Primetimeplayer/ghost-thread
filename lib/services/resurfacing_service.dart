@@ -1,7 +1,7 @@
 import '../models/app_settings.dart';
 import 'context_service.dart';
 import 'matching_service.dart';
-import 'notification_service.dart';
+import '../models/ghost_thread.dart';
 import 'storage_service.dart';
 
 /// Decides which thread is worth resurfacing right now.
@@ -14,30 +14,70 @@ class ResurfacingService {
     required this.storage,
     required this.context,
     required this.matching,
-    required this.notifications,
   });
 
   final StorageService storage;
   final ContextService context;
   final MatchingService matching;
-  final NotificationService notifications;
 
   /// Ranks active threads against the current moment.
   Future<List<ThreadMatch>> findRelevant({
     required AppSettings settings,
     int limit = 5,
+    DateTime? now,
+    bool refreshLocation = false,
   }) async {
     final threads = await storage.getActiveThreads();
     if (threads.isEmpty) {
       return const <ThreadMatch>[];
     }
 
-    final ambient = await context.captureContext();
+    final moment = now ?? DateTime.now();
+    final ambient = await context.captureContext(
+      settings: settings,
+      refreshLocation: refreshLocation,
+    );
+    final focus = settings.focusText.trim();
+    final recent = focus.isEmpty
+        ? recentFocus(threads, moment)
+        : const <GhostThread>[];
+    final text = focus.isNotEmpty
+        ? focus
+        : recent
+              .map(
+                (thread) => [
+                  thread.content,
+                  if (thread.notes.isNotEmpty) thread.notes.last.text,
+                ].join(' '),
+              )
+              .join(' ');
     return matching.rankThreads(
       threads: threads,
-      context: _applySignalSettings(ambient, settings),
+      context: ambient,
+      currentEmbedding: text.isEmpty
+          ? const []
+          : matching.embeddings.embed(text),
+      focusSources: recent.map((thread) => thread.id).toSet(),
       limit: limit,
     );
+  }
+
+  static List<GhostThread> recentFocus(
+    List<GhostThread> threads,
+    DateTime moment,
+  ) {
+    final cutoff = moment.subtract(const Duration(hours: 24));
+    final recent =
+        threads.where((thread) {
+          final edited = thread.editedAt ?? thread.createdAt;
+          return !edited.isAfter(moment) &&
+              edited.isAfter(cutoff) &&
+              (thread.content.isNotEmpty || thread.notes.isNotEmpty);
+        }).toList()..sort(
+          (a, b) =>
+              (b.editedAt ?? b.createdAt).compareTo(a.editedAt ?? a.createdAt),
+        );
+    return recent.take(3).toList();
   }
 
   /// Resurfaces at most one thread, if it clears the sensitivity threshold.
@@ -46,13 +86,18 @@ class ResurfacingService {
   Future<ThreadMatch?> checkAndResurface({
     required AppSettings settings,
     DateTime? now,
+    bool Function()? canDisplay,
   }) async {
     final moment = now ?? DateTime.now();
     if (settings.isQuietAt(moment)) {
       return null;
     }
 
-    final matches = await findRelevant(settings: settings);
+    final matches = await findRelevant(
+      settings: settings,
+      now: moment,
+      refreshLocation: true,
+    );
     final startOfDay = DateTime(moment.year, moment.month, moment.day);
 
     for (final match in matches) {
@@ -61,19 +106,19 @@ class ResurfacingService {
         break;
       }
 
+      final snoozedUntil = match.thread.snoozedUntil;
+      if (snoozedUntil?.isAfter(moment) == true) continue;
       final lastSurfaced = match.thread.lastSurfaced;
       if (lastSurfaced != null && !lastSurfaced.isBefore(startOfDay)) {
         continue;
       }
 
-      await notifications.showResurface(
-        threadId: match.thread.id,
-        snippet: match.thread.content,
-      );
-      await storage.updateThread(
-        match.thread.copyWith(
+      if (canDisplay?.call() == false) return null;
+      await storage.mutateThread(
+        match.thread.id,
+        (thread) => thread.copyWith(
           lastSurfaced: moment,
-          surfaceCount: match.thread.surfaceCount + 1,
+          surfaceCount: thread.surfaceCount + 1,
         ),
       );
       return match;
@@ -100,47 +145,16 @@ class ResurfacingService {
 
     var killed = 0;
     for (final thread in await storage.getActiveThreads()) {
-      final lastInteraction = thread.lastSurfaced ?? thread.createdAt;
+      final lastInteraction = [
+        thread.createdAt,
+        ?thread.editedAt,
+        ?thread.lastSurfaced,
+      ].reduce((a, b) => a.isAfter(b) ? a : b);
       if (lastInteraction.isBefore(cutoff)) {
         await storage.updateThread(thread.copyWith(isActive: false));
         killed++;
       }
     }
     return killed;
-  }
-
-  /// Drops the context signals the user has switched off.
-  static Map<String, dynamic> _applySignalSettings(
-    Map<String, dynamic> context,
-    AppSettings settings,
-  ) {
-    final filtered = Map<String, dynamic>.from(context);
-
-    if (!settings.useTime) {
-      filtered
-        ..remove(ContextKeys.hour)
-        ..remove(ContextKeys.weekday)
-        ..remove(ContextKeys.isWeekend)
-        ..remove(ContextKeys.timeZoneOffsetMinutes)
-        ..remove(ContextKeys.timeZoneName);
-    }
-    if (!settings.useBattery) {
-      filtered
-        ..remove(ContextKeys.batteryLevel)
-        ..remove(ContextKeys.batteryState);
-    }
-    if (!settings.useLocation) {
-      filtered
-        ..remove(ContextKeys.latitude)
-        ..remove(ContextKeys.longitude)
-        ..remove(ContextKeys.locationAccuracyMeters);
-    }
-    if (!settings.useDevice) {
-      filtered
-        ..remove(ContextKeys.deviceModel)
-        ..remove(ContextKeys.platform);
-    }
-
-    return filtered;
   }
 }

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/ghost_thread.dart';
 import '../providers/thread_providers.dart';
 import '../widgets/secure_dialogs.dart';
+import 'thread_edit_screen.dart';
 
 /// Single thread with Continue / Kill actions.
 class ThreadDetailScreen extends ConsumerWidget {
@@ -33,49 +34,17 @@ class ThreadDetailScreen extends ConsumerWidget {
             ? const Center(child: Text('This thread no longer exists.'))
             : _ThreadDetailBody(
                 thread: value,
-                onContinue: () => _markContinued(context, ref, value),
+                onContinue: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ThreadEditScreen(threadId: value.id),
+                  ),
+                ),
                 onKill: () => _kill(context, ref, value),
                 onShare: () => showShareThreadDialog(context, ref, value),
               ),
       ),
     );
   }
-}
-
-Future<void> _markContinued(
-  BuildContext context,
-  WidgetRef ref,
-  GhostThread thread,
-) async {
-  final messenger = ScaffoldMessenger.of(context);
-
-  try {
-    await ref.read(storageServiceProvider).updateThread(
-      thread.copyWith(
-        lastSurfaced: DateTime.now(),
-        surfaceCount: thread.surfaceCount + 1,
-      ),
-    );
-  } on Object {
-    messenger.showSnackBar(
-      const SnackBar(content: Text('Could not update this thread.')),
-    );
-    return;
-  }
-
-  ref.invalidate(threadProvider(thread.id));
-  ref.invalidate(activeThreadsProvider);
-  messenger.showSnackBar(
-    const SnackBar(
-      content: Row(
-        children: [
-          Icon(Icons.check_circle_outline, size: 20),
-          SizedBox(width: 8),
-          Text('Kept for later'),
-        ],
-      ),
-    ),
-  );
 }
 
 Future<void> _kill(
@@ -160,6 +129,16 @@ class _ThreadDetailBody extends StatelessWidget {
               ),
           ],
         ),
+        if (thread.notes.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text('History', style: theme.textTheme.titleMedium),
+          for (final note in thread.notes)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(note.text),
+              subtitle: Text(DateFormat.yMMMd().add_jm().format(note.at)),
+            ),
+        ],
         const SizedBox(height: 32),
         if (thread.isActive) ...[
           FilledButton.icon(

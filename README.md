@@ -1,73 +1,30 @@
 # GhostThread
 
-Offline-first app that resurfaces unfinished thoughts based on context.
+GhostThread captures unfinished thoughts and brings them back when the context fits. It runs locally on Android, iOS and the web.
 
-GhostThread is for the ideas you start and never finish: a half-written plan, a
-question you meant to answer, a note you abandoned. You capture a thought in a
-few seconds, and the app brings it back when the moment is right — same place,
-similar battery state, related note — instead of relying on a notification you
-will swipe away.
+Capture text, search it, and continue a thought by editing or appending notes. On launch and resume, GhostThread can show a relevant thought with Continue, Snooze and Kill actions. It uses time, battery, device, optional approximate location and locally generated text embeddings. Set a focus in Settings or use recent captures and edits.
 
-Everything runs on-device. There is no account and no backend.
+## Privacy
 
-## Status
+Hive data is encrypted on the device. Native installations keep the encryption key in the platform credential store. The web app keeps a non-extractable WebCrypto wrapping key in IndexedDB and unwraps the Hive key in memory. Someone who can run code on the app's origin can use that key. Use a dedicated secure origin and keep an explicit encrypted backup if you need to move your data. Clearing browser site data removes both the records and their key.
 
-Scaffolding only. The app launches and shows a centered "GhostThread" title.
-Models and services are placeholders; no features are implemented yet.
+Android system backup and device transfer exclude app data. On iOS, GhostThread marks its private storage directories as excluded from iCloud backup. Location is optional and requested in Settings. Stored fixes are six-character geohashes. The app masks thought text in widgets and notifications by default.
 
-## Tech stack
+GhostThread uses no accounts or hosted application services. Encrypted backups and shares require a passphrase. JSON export produces a readable file on the device. The installed PWA works offline after its first successful load.
 
-- Flutter 3.50 (stable), Dart 3.14, Material 3
-- [Riverpod](https://riverpod.dev) (`flutter_riverpod`) for state management
-- [Hive](https://pub.dev/packages/hive) + `hive_flutter` for local storage
-- `path_provider` for the app documents directory
-- `flutter_local_notifications` for resurfacing reminders
-- `geolocator`, `battery_plus`, `device_info_plus` and `intl` for context signals
-- `uuid` for thread identifiers
-- Targets Android, iOS and Web
+## Build
 
-## Project structure
+Use Flutter 3.50.1 or later with Dart 3.14 and the target platform's SDK.
 
-```
-lib/
-  main.dart                  # App entry point, Riverpod scope, Material 3 theme
-  models/
-    ghost_thread.dart        # Core thread model
-  services/
-    storage_service.dart     # Hive-backed persistence (planned)
-    embedding_service.dart   # On-device text embeddings (planned)
-    context_service.dart     # Battery/location/time/device context (planned)
-    matching_service.dart    # Thread ↔ context scoring (planned)
-    notification_service.dart# Local notifications (planned)
-  providers/                 # Riverpod providers (empty for now)
-  screens/
-    home_screen.dart         # Thread list (placeholder)
-    capture_screen.dart      # New thought (placeholder)
-    thread_detail_screen.dart# Single thread (placeholder)
-    settings_screen.dart     # Settings (placeholder)
-  widgets/                   # Shared widgets (empty for now)
-```
-
-## Getting started
-
-Requires Flutter 3.24 or newer (developed against 3.50 stable).
-
-```bash
+```sh
 flutter pub get
-flutter run        # pick a connected device, or:
-flutter run -d chrome
+dart format --set-exit-if-changed .
+flutter analyze
+flutter test
+flutter build apk --release
+flutter build appbundle --release
+flutter build web --release --no-web-resources-cdn
+flutter build ios --release --no-codesign
 ```
 
-Build for the web:
-
-```bash
-flutter build web
-```
-
-## Roadmap
-
-1. Capture and persist thoughts with Hive.
-2. Generate on-device embeddings for each thread.
-3. Read context signals (time, place, battery, device state).
-4. Match open threads against the current context and resurface the best ones.
-5. Deliver resurfacing through local notifications and an in-app inbox.
+iOS builds require macOS and Xcode. For Android release signing, create the ignored `android/key.properties` with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Without it, the release uses the debug key. Serve `build/web` from a secure origin.

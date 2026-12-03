@@ -1,7 +1,8 @@
 import 'dart:convert';
 
 import 'export_writer_stub.dart'
-    if (dart.library.io) 'export_writer_io.dart' as writer;
+    if (dart.library.io) 'export_writer_io.dart'
+    as writer;
 import 'storage_service.dart';
 
 /// Writes every stored thread (active and killed) to a pretty-printed JSON

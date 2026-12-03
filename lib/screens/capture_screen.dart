@@ -4,6 +4,8 @@ import 'package:uuid/uuid.dart';
 
 import '../models/ghost_thread.dart';
 import '../providers/thread_providers.dart';
+import '../providers/settings_provider.dart';
+import '../providers/service_providers.dart';
 
 /// Captures a new thought and stores it locally.
 class CaptureScreen extends ConsumerStatefulWidget {
@@ -26,7 +28,8 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
     super.dispose();
   }
 
-  bool get _canSave => !_isSaving && !_saved && _controller.text.trim().isNotEmpty;
+  bool get _canSave =>
+      !_isSaving && !_saved && _controller.text.trim().isNotEmpty;
 
   Future<void> _save() async {
     final content = _controller.text.trim();
@@ -37,7 +40,10 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
     setState(() => _isSaving = true);
 
     try {
-      final context = await ref.read(contextServiceProvider).captureContext();
+      final settings = ref.read(settingsProvider);
+      final context = await ref
+          .read(contextServiceProvider)
+          .captureContext(settings: settings);
       final thread = GhostThread(
         id: const Uuid().v4(),
         content: content,
@@ -46,7 +52,13 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
         embedding: ref.read(embeddingServiceProvider).embed(content),
       );
 
-      await ref.read(storageServiceProvider).saveThread(thread);
+      final storage = ref.read(storageServiceProvider);
+      final widgetService = ref.read(homeWidgetServiceProvider);
+      await storage.saveThread(thread);
+      await widgetService.refresh(
+        activeThreads: await storage.getActiveThreads(),
+        hidePreview: settings.hidePreviews,
+      );
       ref.invalidate(activeThreadsProvider);
     } on Object {
       if (!mounted) {

@@ -17,6 +17,7 @@ class NotificationService {
   static const String channelDescription =
       'Unfinished thoughts resurfaced at the right moment.';
   static const int snippetLength = 80;
+  static const privatePreview = 'You have an unfinished thought';
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
@@ -99,6 +100,7 @@ class NotificationService {
   Future<void> showResurface({
     required String threadId,
     required String snippet,
+    bool hidePreview = true,
   }) async {
     if (!_ready) {
       return;
@@ -108,7 +110,7 @@ class NotificationService {
       await _plugin.show(
         id: threadId.hashCode & 0x7fffffff,
         title: 'Remember this unfinished thought?',
-        body: truncateSnippet(snippet),
+        body: hidePreview ? privatePreview : truncateSnippet(snippet),
         notificationDetails: const NotificationDetails(
           android: AndroidNotificationDetails(
             channelId,

@@ -2,7 +2,7 @@
 
 // Flutter 3.50 ships a flutter_service_worker.js that only unregisters itself,
 // so GhostThread keeps its own worker for the app shell.
-const VERSION = 'v2';
+const VERSION = 'v2.0.0';
 const SHELL_CACHE = `ghostthread-shell-${VERSION}`;
 const RUNTIME_CACHE = `ghostthread-runtime-${VERSION}`;
 const OFFLINE_URL = 'offline.html';
@@ -19,24 +19,23 @@ const SHELL_ASSETS = [
   'icons/Icon-maskable-192.png',
   'icons/Icon-maskable-512.png',
   'flutter_bootstrap.js',
-  'flutter.js',
+  'private_storage.js',
   'main.dart.js',
+  'canvaskit/canvaskit.js',
+  'canvaskit/canvaskit.wasm',
+  'assets/AssetManifest.bin.json',
+  'assets/FontManifest.json',
+  'assets/fonts/MaterialIcons-Regular.otf',
+  'assets/assets/fonts/Roboto-Regular.ttf',
+  'assets/assets/fonts/Roboto-Medium.ttf',
+  'assets/assets/fonts/Roboto-Bold.ttf',
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(SHELL_CACHE);
-      await Promise.all(
-        SHELL_ASSETS.map(async (asset) => {
-          try {
-            await cache.add(new Request(asset, { cache: 'reload' }));
-          } catch (error) {
-            // A missing optional entry must not break the whole install.
-            console.warn('[ghostthread] could not precache', asset, error);
-          }
-        })
-      );
+      await cache.addAll(SHELL_ASSETS.map((asset) => new Request(asset, { cache: 'reload' })));
       await self.skipWaiting();
     })()
   );
@@ -48,7 +47,7 @@ self.addEventListener('activate', (event) => {
       const keys = await caches.keys();
       await Promise.all(
         keys
-          .filter((key) => key !== SHELL_CACHE && key !== RUNTIME_CACHE)
+          .filter((key) => key.startsWith('ghostthread-') && key !== SHELL_CACHE && key !== RUNTIME_CACHE)
           .map((key) => caches.delete(key))
       );
       await self.clients.claim();

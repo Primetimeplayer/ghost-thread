@@ -5,6 +5,7 @@ import '../models/app_settings.dart';
 import '../providers/service_providers.dart';
 import '../providers/settings_provider.dart';
 import '../providers/thread_providers.dart';
+import '../services/context_service.dart';
 import '../services/crypto_service.dart';
 import '../widgets/secure_dialogs.dart';
 
@@ -31,7 +32,10 @@ class SettingsScreen extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: SegmentedButton<AppThemeMode>(
               segments: const [
-                ButtonSegment(value: AppThemeMode.system, label: Text('System')),
+                ButtonSegment(
+                  value: AppThemeMode.system,
+                  label: Text('System'),
+                ),
                 ButtonSegment(value: AppThemeMode.light, label: Text('Light')),
                 ButtonSegment(value: AppThemeMode.dark, label: Text('Dark')),
               ],
@@ -44,6 +48,28 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const Divider(),
           const _SectionHeader(title: 'Resurfacing'),
+          SwitchListTile(
+            title: const Text('Hide thought text in notifications and widgets'),
+            value: settings.hidePreviews,
+            onChanged: (value) async {
+              final widgets = ref.read(homeWidgetServiceProvider);
+              final storage = ref.read(storageServiceProvider);
+              await notifier.setHidePreviews(value);
+              await widgets.refresh(
+                activeThreads: await storage.getActiveThreads(),
+                hidePreview: value,
+              );
+            },
+          ),
+          ListTile(
+            title: const Text('Focus text'),
+            subtitle: Text(
+              settings.focusText.isEmpty
+                  ? 'Use recent thoughts'
+                  : settings.focusText,
+            ),
+            onTap: () => _editFocus(context, notifier, settings.focusText),
+          ),
           ListTile(
             title: const Text('Matching sensitivity'),
             subtitle: Text(
@@ -72,9 +98,7 @@ class SettingsScreen extends ConsumerWidget {
           ),
           ListTile(
             title: const Text('Quiet hours start'),
-            trailing: Text(
-              _formatMinutes(context, settings.quietStartMinutes),
-            ),
+            trailing: Text(_formatMinutes(context, settings.quietStartMinutes)),
             onTap: () => _pickQuietHour(context, ref, isStart: true),
           ),
           ListTile(
@@ -96,12 +120,33 @@ class SettingsScreen extends ConsumerWidget {
             value: settings.useBattery,
             onChanged: notifier.setUseBattery,
           ),
-          SwitchListTile(
-            title: const Text('Location'),
-            subtitle: const Text('Approximate place of capture'),
-            value: settings.useLocation,
-            onChanged: notifier.setUseLocation,
-          ),
+          if (ContextService.supportsLocation) ...[
+            SwitchListTile(
+              title: const Text('Approximate location'),
+              subtitle: const Text(
+                'Saved as an area about one kilometre across',
+              ),
+              value: settings.useLocation,
+              onChanged: (value) async {
+                final signals = ref.read(contextServiceProvider);
+                if (value) {
+                  await _enableLocation(context, signals, notifier);
+                } else {
+                  await notifier.setUseLocation(false);
+                  await signals.clearLocation();
+                }
+              },
+            ),
+            if (settings.useLocation)
+              ListTile(
+                title: const Text('Check location access'),
+                onTap: () => _enableLocation(
+                  context,
+                  ref.read(contextServiceProvider),
+                  notifier,
+                ),
+              ),
+          ],
           SwitchListTile(
             title: const Text('Device'),
             subtitle: const Text('Platform and device model'),
@@ -153,6 +198,57 @@ class SettingsScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+Future<void> _enableLocation(
+  BuildContext context,
+  ContextService signals,
+  SettingsNotifier notifier,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  if (await signals.requestLocationAccess()) {
+    await notifier.setUseLocation(true);
+  } else if (messenger.mounted) {
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Approximate location is unavailable. Check your device settings.',
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _editFocus(
+  BuildContext context,
+  SettingsNotifier notifier,
+  String current,
+) async {
+  final controller = TextEditingController(text: current);
+  final result = await showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Focus text'),
+      content: TextField(
+        controller: controller,
+        autofocus: true,
+        maxLength: 300,
+        decoration: const InputDecoration(hintText: 'What are you working on?'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, ''),
+          child: const Text('Clear'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, controller.text),
+          child: const Text('Save'),
+        ),
+      ],
+    ),
+  );
+  controller.dispose();
+  if (result != null) await notifier.setFocusText(result);
 }
 
 String _themeLabel(AppThemeMode mode) {
@@ -244,7 +340,9 @@ Future<void> _createBackup(BuildContext context, WidgetRef ref) async {
   } on UnsupportedError {
     messenger.showSnackBar(
       const SnackBar(
-        content: Text('Encrypted backups are not available in the browser yet.'),
+        content: Text(
+          'Encrypted backups are not available in the browser yet.',
+        ),
       ),
     );
   } on CryptoException catch (error) {
@@ -266,7 +364,9 @@ Future<void> _restoreBackup(BuildContext context, WidgetRef ref) async {
   } on UnsupportedError {
     messenger.showSnackBar(
       const SnackBar(
-        content: Text('Encrypted backups are not available in the browser yet.'),
+        content: Text(
+          'Encrypted backups are not available in the browser yet.',
+        ),
       ),
     );
     return;
@@ -322,9 +422,7 @@ Future<void> _restoreBackup(BuildContext context, WidgetRef ref) async {
     ref.invalidate(threadProvider);
 
     messenger.showSnackBar(
-      SnackBar(
-        content: Text('Restored $count thread${count == 1 ? '' : 's'}'),
-      ),
+      SnackBar(content: Text('Restored $count thread${count == 1 ? '' : 's'}')),
     );
   } on CryptoException catch (error) {
     messenger.showSnackBar(SnackBar(content: Text(error.message)));
@@ -335,10 +433,7 @@ Future<void> _restoreBackup(BuildContext context, WidgetRef ref) async {
   }
 }
 
-Future<String?> _pickBackupFile(
-  BuildContext context,
-  List<String> paths,
-) {
+Future<String?> _pickBackupFile(BuildContext context, List<String> paths) {
   return showDialog<String>(
     context: context,
     builder: (dialogContext) => SimpleDialog(

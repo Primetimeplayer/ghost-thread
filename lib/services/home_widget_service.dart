@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:home_widget/home_widget.dart';
 
 import '../models/ghost_thread.dart';
+import 'notification_service.dart';
 
 /// Pushes the thread to show on the home-screen widget.
 ///
@@ -14,12 +15,14 @@ class HomeWidgetService {
   static const String threadIdKey = 'ghost_thread_id';
   static const String androidProvider =
       'com.ghostthread.ghost_thread.GhostThreadWidgetProvider';
-  static const String iosWidgetName = 'GhostThreadWidget';
   static const String emptySnippet = 'No unfinished thoughts';
 
   /// Updates the widget with the most recently surfaced active thread.
-  Future<void> refresh({required List<GhostThread> activeThreads}) async {
-    if (kIsWeb) {
+  Future<void> refresh({
+    required List<GhostThread> activeThreads,
+    bool hidePreview = true,
+  }) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
       return;
     }
 
@@ -27,13 +30,14 @@ class HomeWidgetService {
       final thread = _pick(activeThreads);
       await HomeWidget.saveWidgetData<String>(
         snippetKey,
-        thread == null ? emptySnippet : _shorten(thread.content),
+        thread == null
+            ? emptySnippet
+            : hidePreview
+            ? NotificationService.privatePreview
+            : _shorten(thread.content),
       );
       await HomeWidget.saveWidgetData<String>(threadIdKey, thread?.id ?? '');
-      await HomeWidget.updateWidget(
-        androidName: androidProvider,
-        iOSName: iosWidgetName,
-      );
+      await HomeWidget.updateWidget(androidName: androidProvider);
     } on Object catch (error) {
       debugPrint('Home widget update skipped: $error');
     }

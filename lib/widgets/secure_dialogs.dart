@@ -60,10 +60,7 @@ Future<void> showShareThreadDialog(
 }
 
 /// Imports an encrypted thread payload pasted by the user.
-Future<void> showImportThreadDialog(
-  BuildContext context,
-  WidgetRef ref,
-) async {
+Future<void> showImportThreadDialog(BuildContext context, WidgetRef ref) async {
   final payload = await _askText(
     context,
     title: 'Import private thread',
