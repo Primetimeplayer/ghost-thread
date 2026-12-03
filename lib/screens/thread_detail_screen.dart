@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/ghost_thread.dart';
+import '../models/thread_attachment.dart';
+import '../widgets/thread_media.dart';
 import '../providers/thread_providers.dart';
 import '../widgets/secure_dialogs.dart';
 import 'thread_edit_screen.dart';
@@ -102,7 +104,24 @@ class _ThreadDetailBody extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        Text(thread.content, style: theme.textTheme.headlineSmall),
+        Text(thread.title, style: theme.textTheme.headlineSmall),
+        for (final item in thread.attachments)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: switch (item.kind) {
+              AttachmentKind.photo => ThoughtPhoto(attachment: item),
+              AttachmentKind.voice => ThoughtAudio(attachment: item),
+            },
+          ),
+        if (thread.transcript.isNotEmpty && thread.content.isNotEmpty)
+          SelectableText(thread.transcript),
+        if (thread.transcriptState == TranscriptState.unavailable ||
+            (thread.transcriptState == TranscriptState.pending &&
+                DateTime.now().difference(thread.createdAt).inSeconds >= 25))
+          const Text('Transcript unavailable offline'),
+        if (thread.transcriptState == TranscriptState.pending &&
+            DateTime.now().difference(thread.createdAt).inSeconds < 25)
+          const Text('Creating an offline transcript…'),
         const SizedBox(height: 24),
         _MetaRow(icon: Icons.schedule, text: 'Captured $createdAt'),
         if (lastSurfaced != null) ...[

@@ -1,15 +1,23 @@
+import 'dart:typed_data';
+
 import 'backup_storage_stub.dart' if (dart.library.io) 'backup_storage_io.dart';
 import '../models/app_settings.dart';
 import '../models/ghost_thread.dart';
+import 'attachment_codec.dart';
 import 'crypto_service.dart';
 import 'storage_service.dart';
 
 /// The decrypted contents of a backup file.
 class BackupContents {
-  const BackupContents({required this.threads, required this.settings});
+  const BackupContents({
+    required this.threads,
+    required this.settings,
+    this.attachments = const {},
+  });
 
   final List<GhostThread> threads;
   final AppSettings? settings;
+  final Map<String, Uint8List> attachments;
 }
 
 /// Encrypted, local-only backups of every thread plus settings.
@@ -33,7 +41,8 @@ class BackupService {
     final threads = await storage.getAllThreads();
     final envelope = await crypto.encryptJson(<String, dynamic>{
       'type': 'ghost_thread_backup',
-      'version': 1,
+      'version': 2,
+      'attachments': await AttachmentCodec.encode(storage, threads),
       'exportedAt': DateTime.now().toIso8601String(),
       'settings': settings.toMap(),
       'threads': <Map<String, dynamic>>[
@@ -68,6 +77,7 @@ class BackupService {
     final settingsRaw = data['settings'];
     return BackupContents(
       threads: threads,
+      attachments: AttachmentCodec.decode(data['attachments'], threads),
       settings: settingsRaw is Map
           ? AppSettings.fromMap(Map<String, dynamic>.from(settingsRaw))
           : null,
@@ -77,18 +87,10 @@ class BackupService {
   /// Restores [backup], either replacing everything or merging new ids only.
   /// Returns how many threads were written.
   Future<int> restore(BackupContents backup, {required bool replace}) async {
-    if (replace) {
-      await storage.clearThreads();
-    }
-
-    var written = 0;
-    for (final thread in backup.threads) {
-      if (!replace && await storage.getThread(thread.id) != null) {
-        continue;
-      }
-      await storage.saveThread(thread);
-      written++;
-    }
-    return written;
+    return storage.restoreThreads(
+      backup.threads,
+      backup.attachments,
+      replace: replace,
+    );
   }
 }

@@ -13,6 +13,13 @@ class AppSettings {
     this.useBattery = true,
     this.useLocation = false,
     this.hidePreviews = true,
+    this.resurface = true,
+    this.learnResurfacing = true,
+    this.backgroundResurfacing = false,
+    this.dailyNotificationLimit = 3,
+    this.voiceCapture = true,
+    this.offlineTranscript = true,
+    this.photoCapture = true,
     this.focusText = '',
     this.useDevice = true,
     this.themeMode = AppThemeMode.system,
@@ -38,6 +45,13 @@ class AppSettings {
   final bool useBattery;
   final bool useLocation;
   final bool hidePreviews;
+  final bool resurface;
+  final bool learnResurfacing;
+  final bool backgroundResurfacing;
+  final int dailyNotificationLimit;
+  final bool voiceCapture;
+  final bool offlineTranscript;
+  final bool photoCapture;
   final String focusText;
   final bool useDevice;
 
@@ -57,6 +71,13 @@ class AppSettings {
     bool? useBattery,
     bool? useLocation,
     bool? hidePreviews,
+    bool? resurface,
+    bool? learnResurfacing,
+    bool? backgroundResurfacing,
+    int? dailyNotificationLimit,
+    bool? voiceCapture,
+    bool? offlineTranscript,
+    bool? photoCapture,
     String? focusText,
     bool? useDevice,
     AppThemeMode? themeMode,
@@ -71,6 +92,15 @@ class AppSettings {
       useBattery: useBattery ?? this.useBattery,
       useLocation: useLocation ?? this.useLocation,
       hidePreviews: hidePreviews ?? this.hidePreviews,
+      resurface: resurface ?? this.resurface,
+      learnResurfacing: learnResurfacing ?? this.learnResurfacing,
+      backgroundResurfacing:
+          backgroundResurfacing ?? this.backgroundResurfacing,
+      dailyNotificationLimit:
+          dailyNotificationLimit ?? this.dailyNotificationLimit,
+      voiceCapture: voiceCapture ?? this.voiceCapture,
+      offlineTranscript: offlineTranscript ?? this.offlineTranscript,
+      photoCapture: photoCapture ?? this.photoCapture,
       focusText: focusText ?? this.focusText,
       useDevice: useDevice ?? this.useDevice,
       themeMode: themeMode ?? this.themeMode,
@@ -89,6 +119,13 @@ class AppSettings {
       'useBattery': useBattery,
       'useLocation': useLocation,
       'hidePreviews': hidePreviews,
+      'resurface': resurface,
+      'learnResurfacing': learnResurfacing,
+      'backgroundResurfacing': backgroundResurfacing,
+      'dailyNotificationLimit': dailyNotificationLimit,
+      'voiceCapture': voiceCapture,
+      'offlineTranscript': offlineTranscript,
+      'photoCapture': photoCapture,
       'focusText': focusText,
       'useDevice': useDevice,
       'themeMode': themeMode.name,
@@ -107,6 +144,14 @@ class AppSettings {
       useBattery: map['useBattery'] as bool? ?? true,
       useLocation: map['useLocation'] as bool? ?? false,
       hidePreviews: map['hidePreviews'] as bool? ?? true,
+      resurface: map['resurface'] as bool? ?? true,
+      learnResurfacing: map['learnResurfacing'] as bool? ?? true,
+      backgroundResurfacing: map['backgroundResurfacing'] as bool? ?? false,
+      dailyNotificationLimit: (map['dailyNotificationLimit'] as int? ?? 3)
+          .clamp(1, 12),
+      voiceCapture: map['voiceCapture'] as bool? ?? true,
+      offlineTranscript: map['offlineTranscript'] as bool? ?? true,
+      photoCapture: map['photoCapture'] as bool? ?? true,
       focusText: map['focusText'] as String? ?? '',
       useDevice: map['useDevice'] as bool? ?? true,
       themeMode: AppThemeMode.values.firstWhere(

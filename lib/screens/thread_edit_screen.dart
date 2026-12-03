@@ -30,7 +30,9 @@ class _ThreadEditScreenState extends ConsumerState<ThreadEditScreen> {
   Future<void> _save(GhostThread original) async {
     final content = _content.text.trim();
     final append = _note.text.trim();
-    if (content.isEmpty && append.isEmpty) return;
+    if (content.isEmpty && append.isEmpty && original.attachments.isEmpty) {
+      return;
+    }
     setState(() => _saving = true);
     final at = DateTime.now();
     final embeddings = ref.read(embeddingServiceProvider);
@@ -42,7 +44,9 @@ class _ThreadEditScreenState extends ConsumerState<ThreadEditScreen> {
         final nextContent = changed ? content : current.content;
         final notes = [
           ...current.notes,
-          if (changed && nextContent != current.content)
+          if (changed &&
+              nextContent != current.content &&
+              current.content.isNotEmpty)
             ThreadNote(id: const Uuid().v4(), text: current.content, at: at),
           if (append.isNotEmpty)
             ThreadNote(id: const Uuid().v4(), text: append, at: at),

@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/ghost_thread.dart';
+import '../models/thread_attachment.dart';
+import '../widgets/thread_media.dart';
 import '../providers/service_providers.dart';
 import '../providers/settings_provider.dart';
 import '../providers/thread_providers.dart';
@@ -136,7 +138,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      match.thread.content,
+                                      match.thread.title,
                                       maxLines: 3,
                                       overflow: TextOverflow.ellipsis,
                                       style: theme.textTheme.bodyLarge,
@@ -229,7 +231,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final scored = <({GhostThread thread, double score})>[];
 
     for (final thread in threads) {
-      final textMatch = thread.content.toLowerCase().contains(lowerQuery);
+      final textMatch = thread.searchableText.toLowerCase().contains(
+        lowerQuery,
+      );
       final similarity = embeddings.cosineSimilarity(
         queryEmbedding,
         thread.embedding,
@@ -446,7 +450,7 @@ Future<void> _showSimilarThreads(
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(
-                      entry.thread.content,
+                      entry.thread.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -511,7 +515,7 @@ class _ThreadCard extends StatelessWidget {
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         title: Text(
-          thread.content,
+          thread.title,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: theme.textTheme.bodyLarge,
@@ -548,6 +552,13 @@ class _ThreadCard extends StatelessWidget {
             ],
           ),
         ),
+        leading: switch (thread.attachments
+            .where((item) => item.kind == AttachmentKind.photo)
+            .firstOrNull) {
+          final photo? => ThoughtPhoto(attachment: photo, thumbnail: true),
+          _ when thread.attachments.isNotEmpty => const Icon(Icons.mic_none),
+          _ => null,
+        },
         trailing: const Icon(Icons.chevron_right),
         onTap: () {
           Navigator.of(context).push(

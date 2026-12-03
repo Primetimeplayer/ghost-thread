@@ -24,6 +24,25 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Record a voice thought and save it on this device.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Create a transcript using speech recognition on this device.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo to attach to a thought.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choose a photo to attach to a thought.</string>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array><string>com.ghostthread.resurface</string></array>
+	<key>UIBackgroundModes</key>
+	<array><string>fetch</string></array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array><string>ghostthread</string></array>
+		</dict>
+	</array>
 	<key>NSLocationDefaultAccuracyReduced</key>
 	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>

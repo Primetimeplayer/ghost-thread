@@ -14,6 +14,7 @@ class PrivateStore {
   static const settings = 'ghost_settings_v2';
   static const meta = 'ghost_meta_v2';
   static const learning = 'ghost_learning_v2';
+  static const attachments = 'ghost_attachments_v2';
   static const _legacy = <String, String>{
     threads: 'ghost_threads',
     settings: 'ghost_settings',

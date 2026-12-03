@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../services/coarse_place.dart';
+import 'thread_attachment.dart';
 
 class ThreadNote {
   const ThreadNote({required this.id, required this.text, required this.at});
@@ -29,6 +30,9 @@ class GhostThread {
     required this.content,
     required this.createdAt,
     this.imagePath,
+    this.attachments = const [],
+    this.transcript = '',
+    this.transcriptState,
     this.editedAt,
     this.notes = const [],
     this.contextAtCreation = const <String, dynamic>{},
@@ -47,6 +51,22 @@ class GhostThread {
 
   /// Optional path to an image attached at capture time.
   final String? imagePath;
+  final List<ThreadAttachment> attachments;
+  final String transcript;
+  final TranscriptState? transcriptState;
+
+  String get title {
+    if (content.trim().isNotEmpty) return content;
+    if (transcript.trim().isNotEmpty) return transcript;
+    return attachments.any(
+          (attachment) => attachment.kind == AttachmentKind.voice,
+        )
+        ? 'Voice thought'
+        : 'Photo thought';
+  }
+
+  String get searchableText =>
+      [content, transcript, for (final note in notes) note.text].join(' ');
 
   /// When the thought was captured.
   final DateTime createdAt;
@@ -73,6 +93,9 @@ class GhostThread {
     String? id,
     String? content,
     String? imagePath,
+    List<ThreadAttachment>? attachments,
+    String? transcript,
+    TranscriptState? transcriptState,
     DateTime? createdAt,
     DateTime? editedAt,
     List<ThreadNote>? notes,
@@ -87,6 +110,9 @@ class GhostThread {
       id: id ?? this.id,
       content: content ?? this.content,
       imagePath: imagePath ?? this.imagePath,
+      attachments: attachments ?? this.attachments,
+      transcript: transcript ?? this.transcript,
+      transcriptState: transcriptState ?? this.transcriptState,
       createdAt: createdAt ?? this.createdAt,
       editedAt: editedAt ?? this.editedAt,
       notes: notes ?? this.notes,
@@ -104,6 +130,11 @@ class GhostThread {
       'id': id,
       'content': content,
       'imagePath': imagePath,
+      'attachments': attachments
+          .map((attachment) => attachment.toMap())
+          .toList(),
+      'transcript': transcript,
+      'transcriptState': transcriptState?.name,
       'createdAt': createdAt.toIso8601String(),
       'editedAt': editedAt?.toIso8601String(),
       'notes': notes.map((note) => note.toMap()).toList(),
@@ -121,6 +152,13 @@ class GhostThread {
       id: map['id'] as String,
       content: map['content'] as String? ?? '',
       imagePath: map['imagePath'] as String?,
+      attachments: [
+        for (final raw in map['attachments'] as List? ?? const [])
+          ThreadAttachment.fromMap(Map<String, dynamic>.from(raw as Map)),
+      ],
+      transcript: map['transcript'] as String? ?? '',
+      transcriptState: TranscriptState.values
+          .asNameMap()[map['transcriptState']],
       createdAt: DateTime.parse(map['createdAt'] as String),
       editedAt: DateTime.tryParse(map['editedAt'] as String? ?? ''),
       notes: [

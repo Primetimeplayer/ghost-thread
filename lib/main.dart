@@ -1,22 +1,28 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quick_actions/quick_actions.dart';
 
 import 'models/app_settings.dart';
 import 'providers/settings_provider.dart';
 import 'providers/thread_providers.dart';
+import 'screens/capture_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/thread_detail_screen.dart';
+import 'screens/thread_edit_screen.dart';
+import 'services/background_runtime.dart';
 import 'services/embedding_service.dart';
 import 'services/home_widget_service.dart';
 import 'services/notification_service.dart';
 import 'services/private_store.dart';
+import 'services/resurface_learning.dart';
 import 'services/settings_service.dart';
 import 'services/storage_service.dart';
 import 'widgets/resurface_watcher.dart';
 
-/// Used for navigation from notification taps, which happen outside the tree.
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
@@ -25,17 +31,20 @@ Future<void> main() async {
   final storage = StorageService(store);
   final settings = await SettingsService.init(store);
 
-  // One-time, silent fix-up for threads captured before embeddings existed.
-  // Failures here must never block startup.
   try {
     await storage.backfillEmbeddings(const EmbeddingService());
-  } on Object catch (error) {
-    debugPrint('Embedding backfill skipped: $error');
+  } on Object {
+    debugPrint('Embedding backfill could not finish.');
   }
 
   final notifications = NotificationService.instance;
-  await notifications.init(onThreadTap: _openThread);
-
+  await notifications.init(
+    onAction: (response) {
+      final action = SurfaceAction.fromResponse(response);
+      if (action != null) unawaited(_handleAction(action));
+    },
+    onBackgroundAction: notificationBackgroundAction,
+  );
   runApp(
     ProviderScope(
       overrides: [
@@ -46,48 +55,74 @@ Future<void> main() async {
     ),
   );
 
-  final launchThreadId = await notifications.launchPayload();
-  if (launchThreadId != null) {
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _openThread(launchThreadId),
-    );
-  }
-
-  await _listenForWidgetTaps();
+  final launch = await notifications.launchResponse();
+  final action = launch == null ? null : SurfaceAction.fromResponse(launch);
+  if (action != null) unawaited(_handleAction(action));
+  unawaited(_startPlatformFeatures(settings.load()));
 }
 
-/// Opens the thread behind a home-screen widget tap, including cold starts.
-Future<void> _listenForWidgetTaps() async {
-  if (kIsWeb) {
-    return;
-  }
-
+Future<void> _startPlatformFeatures(AppSettings settings) async {
   try {
-    final initial = await HomeWidget.initiallyLaunchedFromHomeWidget();
-    final initialId = HomeWidgetService.threadIdFromUri(initial);
-    if (initialId != null) {
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _openThread(initialId),
+    if (HomeWidgetService.supported) {
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        await HomeWidget.setAppGroupId(HomeWidgetService.appGroup);
+      }
+      await HomeWidget.registerInteractivityCallback(widgetBackgroundAction);
+      _handleWidgetUri(await HomeWidget.initiallyLaunchedFromHomeWidget());
+      HomeWidget.widgetClicked.listen(_handleWidgetUri);
+    }
+    if (BackgroundRuntime.supported) {
+      const shortcuts = QuickActions();
+      await shortcuts.initialize((type) {
+        if (type == 'voice') _navigate(const CaptureScreen(startVoice: true));
+        if (type == 'capture') _navigate(const CaptureScreen());
+      });
+      await shortcuts.setShortcutItems([
+        const ShortcutItem(type: 'capture', localizedTitle: 'Capture thought'),
+        if (settings.voiceCapture)
+          const ShortcutItem(type: 'voice', localizedTitle: 'Record thought'),
+      ]);
+      await BackgroundRuntime.start(
+        settings.backgroundResurfacing && settings.resurface,
       );
     }
-
-    HomeWidget.widgetClicked.listen((uri) {
-      final threadId = HomeWidgetService.threadIdFromUri(uri);
-      if (threadId != null) {
-        _openThread(threadId);
-      }
-    });
-  } on Object catch (error) {
-    debugPrint('Home widget unavailable: $error');
+  } on Object {
+    debugPrint('Some platform integrations could not start.');
   }
 }
 
-void _openThread(String threadId) {
-  appNavigatorKey.currentState?.push(
-    MaterialPageRoute<void>(
-      builder: (_) => ThreadDetailScreen(threadId: threadId),
-    ),
+void _handleWidgetUri(Uri? uri) {
+  final action = HomeWidgetService.actionFromUri(uri);
+  if (action?.outcome == SurfaceOutcome.continued) {
+    unawaited(_handleAction(action!));
+  } else if (HomeWidgetService.threadIdFromUri(uri) case final id?) {
+    _navigate(ThreadDetailScreen(threadId: id));
+  } else if (uri?.scheme == 'ghostthread' && uri?.host == 'capture') {
+    _navigate(CaptureScreen(startVoice: uri?.path == '/voice'));
+  }
+}
+
+Future<void> _handleAction(SurfaceAction action) async {
+  try {
+    await applyBackgroundAction(action);
+  } on Object {
+    debugPrint('Could not save the resurfacing response.');
+  }
+  if (action.outcome == SurfaceOutcome.continued) {
+    _navigate(ThreadEditScreen(threadId: action.threadId));
+  }
+}
+
+void _navigate(Widget screen) {
+  void open() => appNavigatorKey.currentState?.push(
+    MaterialPageRoute<void>(builder: (_) => screen),
   );
+  if (appNavigatorKey.currentState != null) {
+    open();
+  } else {
+    WidgetsBinding.instance.addPostFrameCallback((_) => open());
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
 }
 
 /// Root widget for GhostThread.

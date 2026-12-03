@@ -5,6 +5,7 @@ import '../models/app_settings.dart';
 import '../providers/service_providers.dart';
 import '../providers/settings_provider.dart';
 import '../providers/thread_providers.dart';
+import '../services/background_runtime.dart';
 import '../services/context_service.dart';
 import '../services/crypto_service.dart';
 import '../widgets/secure_dialogs.dart';
@@ -49,12 +50,88 @@ class SettingsScreen extends ConsumerWidget {
           const Divider(),
           const _SectionHeader(title: 'Resurfacing'),
           SwitchListTile(
+            title: const Text('Resurface unfinished thoughts'),
+            value: settings.resurface,
+            onChanged: (value) async {
+              await notifier.replace(settings.copyWith(resurface: value));
+              await BackgroundRuntime.start(
+                value && settings.backgroundResurfacing,
+              );
+            },
+          ),
+          SwitchListTile(
+            title: const Text('Learn from my responses'),
+            value: settings.learnResurfacing,
+            onChanged: (value) =>
+                notifier.replace(settings.copyWith(learnResurfacing: value)),
+          ),
+          ListTile(
+            title: const Text('Reset learning'),
+            subtitle: const Text('Clear the learned weights'),
+            onTap: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              await ref.read(resurfacingServiceProvider).resetLearning();
+              if (messenger.mounted) {
+                messenger.showSnackBar(
+                  const SnackBar(content: Text('Learning reset')),
+                );
+              }
+            },
+          ),
+          if (BackgroundRuntime.supported) ...[
+            SwitchListTile(
+              title: const Text('Background notifications'),
+              value: settings.backgroundResurfacing,
+              onChanged: (value) async {
+                final messenger = ScaffoldMessenger.of(context);
+                if (value &&
+                    !await ref
+                        .read(notificationServiceProvider)
+                        .requestPermission()) {
+                  if (messenger.mounted) {
+                    messenger.showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Allow GhostThread notifications in device settings.',
+                        ),
+                      ),
+                    );
+                  }
+                  return;
+                }
+                await notifier.replace(
+                  settings.copyWith(backgroundResurfacing: value),
+                );
+                await BackgroundRuntime.start(value && settings.resurface);
+              },
+            ),
+            ListTile(
+              title: const Text('Daily notification limit'),
+              trailing: DropdownButton<int>(
+                value: settings.dailyNotificationLimit,
+                onChanged: (value) {
+                  if (value != null) {
+                    notifier.replace(
+                      settings.copyWith(dailyNotificationLimit: value),
+                    );
+                  }
+                },
+                items: [
+                  for (var limit = 1; limit <= 12; limit++)
+                    DropdownMenuItem(value: limit, child: Text('$limit')),
+                ],
+              ),
+            ),
+          ],
+          SwitchListTile(
             title: const Text('Hide thought text in notifications and widgets'),
             value: settings.hidePreviews,
             onChanged: (value) async {
               final widgets = ref.read(homeWidgetServiceProvider);
+              final notifications = ref.read(notificationServiceProvider);
               final storage = ref.read(storageServiceProvider);
               await notifier.setHidePreviews(value);
+              if (value) await notifications.clearPreviews();
               await widgets.refresh(
                 activeThreads: await storage.getActiveThreads(),
                 hidePreview: value,
@@ -152,6 +229,26 @@ class SettingsScreen extends ConsumerWidget {
             subtitle: const Text('Platform and device model'),
             value: settings.useDevice,
             onChanged: notifier.setUseDevice,
+          ),
+          const Divider(),
+          const _SectionHeader(title: 'Capture'),
+          SwitchListTile(
+            title: const Text('Voice capture'),
+            value: settings.voiceCapture,
+            onChanged: (value) =>
+                notifier.replace(settings.copyWith(voiceCapture: value)),
+          ),
+          SwitchListTile(
+            title: const Text('Offline transcripts'),
+            value: settings.offlineTranscript,
+            onChanged: (value) =>
+                notifier.replace(settings.copyWith(offlineTranscript: value)),
+          ),
+          SwitchListTile(
+            title: const Text('Photo capture'),
+            value: settings.photoCapture,
+            onChanged: (value) =>
+                notifier.replace(settings.copyWith(photoCapture: value)),
           ),
           const Divider(),
           const _SectionHeader(title: 'Housekeeping'),

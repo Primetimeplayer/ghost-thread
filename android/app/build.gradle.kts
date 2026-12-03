@@ -13,7 +13,7 @@ val releaseProperties = Properties().apply {
 
 android {
     namespace = "com.ghostthread.ghost_thread"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

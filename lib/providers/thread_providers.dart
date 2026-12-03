@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/ghost_thread.dart';
@@ -18,12 +20,20 @@ final storageServiceProvider = Provider<StorageService>((ref) {
 
 /// Active threads, newest first. Invalidate after saving to refresh the list.
 final activeThreadsProvider = FutureProvider<List<GhostThread>>((ref) {
-  return ref.watch(storageServiceProvider).getActiveThreads();
+  final storage = ref.watch(storageServiceProvider);
+  final subscription = storage.changes.listen((_) => ref.invalidateSelf());
+  ref.onDispose(subscription.cancel);
+  return storage.getActiveThreads();
 });
 
 /// A single thread by id, reloaded after updates.
 final threadProvider = FutureProvider.family<GhostThread?, String>((ref, id) {
-  return ref.watch(storageServiceProvider).getThread(id);
+  final storage = ref.watch(storageServiceProvider);
+  final subscription = storage.changes
+      .where((changed) => id == changed)
+      .listen((_) => ref.invalidateSelf());
+  ref.onDispose(subscription.cancel);
+  return storage.getThread(id);
 });
 
 /// Deterministic mock embeddings. Override this once a real on-device model
@@ -41,3 +51,8 @@ final contextServiceProvider = Provider<ContextService>((ref) {
 final matchingServiceProvider = Provider<MatchingService>((ref) {
   return MatchingService(embeddings: ref.watch(embeddingServiceProvider));
 });
+
+final attachmentProvider = FutureProvider.autoDispose
+    .family<Uint8List?, String>((ref, id) {
+      return ref.watch(storageServiceProvider).readAttachment(id);
+    });
