@@ -54,6 +54,8 @@ class _ThreadEditScreenState extends ConsumerState<ThreadEditScreen> {
         return current.copyWith(
           content: nextContent,
           editedAt: at,
+          updatedAt: at,
+          embeddingVersion: embeddings.version,
           notes: notes,
           embedding: embeddings.embed(
             [nextContent, if (append.isNotEmpty) append].join(' '),

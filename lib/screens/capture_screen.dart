@@ -159,6 +159,7 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
         createdAt: DateTime.now(),
         contextAtCreation: signals,
         embedding: embeddings.embed(content),
+        embeddingVersion: embeddings.version,
         attachments: attachments.map((data) => data.attachment).toList(),
         transcriptState: voice == null ? null : TranscriptState.pending,
       );
@@ -188,7 +189,7 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
   Future<void> _finishVoice(
     VoiceCapture voice,
     StorageService storage,
-    EmbeddingService embeddings,
+    EmbeddingProvider embeddings,
     String id,
   ) async {
     try {

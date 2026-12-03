@@ -38,7 +38,7 @@ final threadProvider = FutureProvider.family<GhostThread?, String>((ref, id) {
 
 /// Deterministic mock embeddings. Override this once a real on-device model
 /// is wired up.
-final embeddingServiceProvider = Provider<EmbeddingService>((ref) {
+final embeddingServiceProvider = Provider<EmbeddingProvider>((ref) {
   return const EmbeddingService();
 });
 
@@ -56,3 +56,28 @@ final attachmentProvider = FutureProvider.autoDispose
     .family<Uint8List?, String>((ref, id) {
       return ref.watch(storageServiceProvider).readAttachment(id);
     });
+
+final reembeddingProgressProvider = StreamProvider<({int done, int total})>((
+  ref,
+) {
+  final storage = ref.watch(storageServiceProvider);
+  final embeddings = ref.watch(embeddingServiceProvider);
+  return storage.reembed(embeddings);
+});
+
+final archivedThreadsProvider = FutureProvider<List<GhostThread>>((ref) {
+  final storage = ref.watch(storageServiceProvider);
+  final subscription = storage.changes.listen((_) => ref.invalidateSelf());
+  ref.onDispose(subscription.cancel);
+  return storage.getAllThreads().then(
+    (items) =>
+        items.where((thread) => thread.isActive && thread.archived).toList(),
+  );
+});
+
+final libraryThreadsProvider = FutureProvider<List<GhostThread>>((ref) {
+  final storage = ref.watch(storageServiceProvider);
+  final subscription = storage.changes.listen((_) => ref.invalidateSelf());
+  ref.onDispose(subscription.cancel);
+  return storage.getAllThreads();
+});

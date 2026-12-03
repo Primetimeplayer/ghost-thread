@@ -9,6 +9,8 @@ import '../services/background_runtime.dart';
 import '../services/context_service.dart';
 import '../services/crypto_service.dart';
 import '../widgets/secure_dialogs.dart';
+import '../widgets/markdown_export_actions.dart';
+import 'context_settings_screen.dart';
 
 /// Appearance, resurfacing, context signals and data export.
 class SettingsScreen extends ConsumerWidget {
@@ -251,6 +253,43 @@ class SettingsScreen extends ConsumerWidget {
                 notifier.replace(settings.copyWith(photoCapture: value)),
           ),
           const Divider(),
+          const _SectionHeader(title: 'Organization'),
+          SwitchListTile(
+            title: const Text('Natural-language search filters'),
+            value: settings.contextSearch,
+            onChanged: (value) =>
+                notifier.replace(settings.copyWith(contextSearch: value)),
+          ),
+          SwitchListTile(
+            title: const Text('Suggest similar threads'),
+            value: settings.suggestLinks,
+            onChanged: (value) =>
+                notifier.replace(settings.copyWith(suggestLinks: value)),
+          ),
+          SwitchListTile(
+            title: const Text('Suggest tags'),
+            value: settings.suggestTags,
+            onChanged: (value) =>
+                notifier.replace(settings.copyWith(suggestTags: value)),
+          ),
+          ListTile(
+            title: const Text('Places and context modes'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const ContextSettingsScreen(),
+              ),
+            ),
+          ),
+          if (ref.watch(reembeddingProgressProvider).value case final progress?
+              when progress.done < progress.total)
+            ListTile(
+              title: const Text('Updating the local search index'),
+              subtitle: LinearProgressIndicator(
+                value: progress.done / progress.total,
+              ),
+            ),
+          const Divider(),
           const _SectionHeader(title: 'Housekeeping'),
           SwitchListTile(
             title: const Text('Auto-kill after 90 days'),
@@ -263,6 +302,7 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const Divider(),
           const _SectionHeader(title: 'Data'),
+          const MarkdownExportActions(),
           ListTile(
             leading: const Icon(Icons.ios_share),
             title: const Text('Export threads as JSON'),

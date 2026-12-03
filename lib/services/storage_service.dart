@@ -12,7 +12,6 @@ import 'private_store.dart';
 class StorageService {
   StorageService(this.store);
 
-  static const _embeddingBackfillKey = 'embedding_backfill_v1';
   final PrivateStore store;
   final _changes = StreamController<String>.broadcast();
   Stream<String> get changes => _changes.stream;
@@ -27,24 +26,40 @@ class StorageService {
         (db) async => action(await db.box<dynamic>(PrivateStore.meta)),
       );
 
-  Future<int> backfillEmbeddings(EmbeddingService embeddings) =>
-      store.transaction((db) async {
-        final flags = await db.box<dynamic>(PrivateStore.meta);
-        if (flags.get(_embeddingBackfillKey) == true) return 0;
-        final box = await db.box<String>(PrivateStore.threads);
+  Stream<({int done, int total})> reembed(EmbeddingProvider embeddings) async* {
+    final missing = (await getAllThreads())
+        .where((thread) => thread.embeddingVersion != embeddings.version)
+        .map((thread) => thread.id)
+        .toList();
+    yield (done: 0, total: missing.length);
+    for (var start = 0; start < missing.length; start += 24) {
+      final batch = missing.skip(start).take(24);
+      await threads((box) async {
         final changes = <String, String>{};
-        for (final thread in _readAll(box)) {
-          if (thread.content.trim().isNotEmpty &&
-              thread.embedding.every((value) => value == 0)) {
-            changes[thread.id] = thread
-                .copyWith(embedding: embeddings.embed(thread.content))
-                .toJson();
-          }
+        for (final id in batch) {
+          final raw = box.get(id);
+          if (raw == null) continue;
+          final thread = GhostThread.fromJson(raw);
+          if (thread.embeddingVersion == embeddings.version) continue;
+          changes[id] = thread
+              .copyWith(
+                embedding: embeddings.embed(thread.searchableText),
+                embeddingVersion: embeddings.version,
+              )
+              .toJson();
         }
         await box.putAll(changes);
-        await flags.put(_embeddingBackfillKey, true);
-        return changes.length;
       });
+      for (final id in batch) {
+        _changes.add(id);
+      }
+      yield (
+        done: (start + 24).clamp(0, missing.length),
+        total: missing.length,
+      );
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
 
   Future<Uint8List?> readAttachment(String id) => store.transaction((db) async {
     final box = await db.box<Uint8List>(PrivateStore.attachments);
@@ -106,8 +121,9 @@ class StorageService {
           ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
   );
 
-  Future<List<GhostThread>> getActiveThreads() async =>
-      (await getAllThreads()).where((thread) => thread.isActive).toList();
+  Future<List<GhostThread>> getActiveThreads() async => (await getAllThreads())
+      .where((thread) => thread.isActive && !thread.archived)
+      .toList();
 
   Future<GhostThread?> getThread(String id) => threads((box) async {
     final raw = box.get(id);
@@ -152,8 +168,42 @@ class StorageService {
     return rows.length;
   });
 
+  Future<void> linkThreads(
+    String first,
+    String second, {
+    required bool linked,
+  }) async {
+    if (first == second) return;
+    await threads((box) async {
+      final a = box.get(first);
+      final b = box.get(second);
+      if (a == null || b == null) throw StateError('A thought is unavailable.');
+      final now = DateTime.now();
+      GhostThread update(String raw, String other) {
+        final thread = GhostThread.fromJson(raw);
+        final links = thread.linkedIds.toSet();
+        if (linked) {
+          links.add(other);
+        } else {
+          links.remove(other);
+        }
+        return thread.copyWith(linkedIds: links.toList(), updatedAt: now);
+      }
+
+      await box.putAll({
+        first: update(a, second).toJson(),
+        second: update(b, first).toJson(),
+      });
+    });
+    _changes.add(first);
+    _changes.add(second);
+  }
+
   Future<void> softDeleteThread(String id) async {
-    await mutateThread(id, (thread) => thread.copyWith(isActive: false));
+    await mutateThread(
+      id,
+      (thread) => thread.copyWith(isActive: false, updatedAt: DateTime.now()),
+    );
   }
 
   static Iterable<GhostThread> _readAll(Box<String> box) sync* {

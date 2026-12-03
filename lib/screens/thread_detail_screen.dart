@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/ghost_thread.dart';
 import '../models/thread_attachment.dart';
 import '../widgets/thread_media.dart';
+import '../widgets/thread_organization_panel.dart';
 import '../providers/thread_providers.dart';
 import '../widgets/secure_dialogs.dart';
 import 'thread_edit_screen.dart';
@@ -138,7 +139,13 @@ class _ThreadDetailBody extends StatelessWidget {
           spacing: 8,
           children: [
             Chip(
-              label: Text(thread.isActive ? 'Active' : 'Put to rest'),
+              label: Text(
+                thread.archived
+                    ? 'Archived'
+                    : thread.isActive
+                    ? 'Active'
+                    : 'Put to rest',
+              ),
               visualDensity: VisualDensity.compact,
             ),
             if (thread.surfaceCount > 0)
@@ -157,6 +164,10 @@ class _ThreadDetailBody extends StatelessWidget {
               title: Text(note.text),
               subtitle: Text(DateFormat.yMMMd().add_jm().format(note.at)),
             ),
+        ],
+        if (thread.isActive) ...[
+          const SizedBox(height: 16),
+          ThreadOrganizationPanel(thread: thread),
         ],
         const SizedBox(height: 32),
         if (thread.isActive) ...[

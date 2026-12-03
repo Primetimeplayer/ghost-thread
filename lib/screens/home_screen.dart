@@ -2,13 +2,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../models/context_template.dart';
 import '../models/ghost_thread.dart';
 import '../models/thread_attachment.dart';
 import '../widgets/thread_media.dart';
 import '../providers/service_providers.dart';
 import '../providers/settings_provider.dart';
 import '../providers/thread_providers.dart';
-import '../services/embedding_service.dart';
+import '../services/context_search.dart';
 import '../services/matching_service.dart';
 import '../widgets/install_banner.dart';
 import '../widgets/press_scale.dart';
@@ -27,10 +28,11 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   static final DateFormat _dateFormat = DateFormat.yMMMd().add_jm();
   static final DateFormat _shortDate = DateFormat.MMMd().add_jm();
-  static const double _similarityFloor = 0.3;
 
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
+  String? _tag;
+  bool _archived = false;
   bool _isMatching = false;
 
   @override
@@ -49,8 +51,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     setState(() => _query = '');
   }
 
-  /// Temporary Phase 3/4 test path: rank threads against the current context.
-  Future<void> _findRelevantThreads() async {
+  Future<void> _findRelevantThreads([ContextTemplate? template]) async {
     if (_isMatching) {
       return;
     }
@@ -60,7 +61,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     try {
       matches = await ref
           .read(resurfacingServiceProvider)
-          .findRelevant(settings: ref.read(settingsProvider));
+          .findRelevant(
+            settings: ref.read(settingsProvider),
+            template: template?.signals,
+          );
     } on Object {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -76,10 +80,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (!mounted || matches == null) {
       return;
     }
-    await _showMatches(matches);
+    await _showMatches(matches, template?.name);
   }
 
-  Future<void> _showMatches(List<ThreadMatch> matches) {
+  Future<void> _showMatches(List<ThreadMatch> matches, String? templateName) {
     return showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -94,14 +98,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Relevant right now', style: theme.textTheme.titleLarge),
-                const SizedBox(height: 4),
                 Text(
-                  'Context-only preview — time, battery and place. '
-                  'Content similarity joins in once a query embedding exists.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
+                  templateName == null
+                      ? 'Relevant right now'
+                      : '$templateName mode',
+                  style: theme.textTheme.titleLarge,
                 ),
                 const SizedBox(height: 16),
                 if (matches.isEmpty)
@@ -176,75 +177,37 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  /// Puts a thread to rest from a swipe, with an undo action.
-  Future<bool> _dismissThread(GhostThread thread) async {
+  Future<bool> _archive(GhostThread thread) async {
     final messenger = ScaffoldMessenger.of(context);
-
+    final storage = ref.read(storageServiceProvider);
     try {
-      await ref.read(storageServiceProvider).softDeleteThread(thread.id);
+      await storage.mutateThread(
+        thread.id,
+        (current) =>
+            current.copyWith(archived: true, updatedAt: DateTime.now()),
+      );
     } on Object {
       messenger.showSnackBar(
-        const SnackBar(content: Text('Could not update this thread.')),
+        const SnackBar(content: Text('Could not archive this thought.')),
       );
       return false;
     }
-
-    ref.invalidate(activeThreadsProvider);
     messenger.showSnackBar(
       SnackBar(
-        content: const Row(
-          children: [
-            Icon(Icons.check_circle_outline, size: 20),
-            SizedBox(width: 8),
-            Text('Thread put to rest'),
-          ],
-        ),
+        content: const Text('Thought archived'),
         action: SnackBarAction(
           label: 'Undo',
           onPressed: () async {
-            final storage = ref.read(storageServiceProvider);
-            final restored = await storage.getThread(thread.id);
-            if (restored == null) {
-              return;
-            }
-            await storage.updateThread(restored.copyWith(isActive: true));
-            ref.invalidate(activeThreadsProvider);
+            await storage.mutateThread(
+              thread.id,
+              (current) =>
+                  current.copyWith(archived: false, updatedAt: DateTime.now()),
+            );
           },
         ),
       ),
     );
     return true;
-  }
-
-  /// Keyword match first, then embedding similarity above a small floor.
-  List<GhostThread> _filterThreads(
-    List<GhostThread> threads,
-    EmbeddingService embeddings,
-  ) {
-    final query = _query.trim();
-    if (query.isEmpty) {
-      return threads;
-    }
-
-    final queryEmbedding = embeddings.embed(query);
-    final lowerQuery = query.toLowerCase();
-    final scored = <({GhostThread thread, double score})>[];
-
-    for (final thread in threads) {
-      final textMatch = thread.searchableText.toLowerCase().contains(
-        lowerQuery,
-      );
-      final similarity = embeddings.cosineSimilarity(
-        queryEmbedding,
-        thread.embedding,
-      );
-      if (textMatch || similarity >= _similarityFloor) {
-        scored.add((thread: thread, score: textMatch ? 1.0 : similarity));
-      }
-    }
-
-    scored.sort((a, b) => b.score.compareTo(a.score));
-    return <GhostThread>[for (final entry in scored) entry.thread];
   }
 
   Widget _buildSearchField() {
@@ -270,8 +233,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final threads = ref.watch(activeThreadsProvider);
+    final threads = ref.watch(
+      _archived ? archivedThreadsProvider : activeThreadsProvider,
+    );
     final embeddings = ref.watch(embeddingServiceProvider);
+    final settings = ref.watch(settingsProvider);
+    final query = settings.contextSearch
+        ? ContextSearch.parse(
+            _query,
+            now: DateTime.now(),
+            places: settings.savedPlaces,
+          )
+        : ContextQuery(text: _query.trim());
 
     return Scaffold(
       appBar: AppBar(
@@ -280,62 +253,107 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           IconButton(
             icon: const Icon(Icons.settings_outlined),
             tooltip: 'Settings',
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
-              );
-            },
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
+            ),
           ),
         ],
       ),
       body: Column(
         children: [
           const InstallBanner(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            child: _buildSearchField(),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                FilterChip(
+                  label: const Text('Archived'),
+                  selected: _archived,
+                  onSelected: (value) => setState(() {
+                    _archived = value;
+                    _tag = null;
+                  }),
+                ),
+                TextButton.icon(
+                  onPressed: _isMatching ? null : () => _findRelevantThreads(),
+                  icon: const Icon(Icons.travel_explore),
+                  label: const Text('Find relevant thoughts'),
+                ),
+                if (settings.templates.isNotEmpty)
+                  PopupMenuButton<ContextTemplate>(
+                    tooltip: 'Choose context',
+                    onSelected: _findRelevantThreads,
+                    itemBuilder: (_) => [
+                      for (final template in settings.templates)
+                        PopupMenuItem(
+                          value: template,
+                          child: Text('${template.name} mode'),
+                        ),
+                    ],
+                    child: const Chip(label: Text('Context modes')),
+                  ),
+              ],
+            ),
+          ),
           Expanded(
             child: threads.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (error, _) => _ErrorState(message: error.toString()),
               data: (items) {
-                if (items.isEmpty) {
+                if (items.isEmpty && !_archived && _query.isEmpty) {
                   return _EmptyState(onCapture: _openCapture);
                 }
-
-                final visible = _filterThreads(items, embeddings);
-
+                final tags =
+                    items.expand((thread) => thread.tags).toSet().toList()
+                      ..sort();
+                final visible = ContextSearch.rank(
+                  items.where(
+                    (thread) => _tag == null || thread.tags.contains(_tag),
+                  ),
+                  query,
+                  embeddings,
+                );
                 return Column(
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                      child: _buildSearchField(),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: FilledButton.tonalIcon(
-                          onPressed: _isMatching ? null : _findRelevantThreads,
-                          icon: _isMatching
-                              ? const SizedBox.square(
-                                  dimension: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.travel_explore),
-                          label: const Text('Find relevant threads'),
+                    if (tags.isNotEmpty)
+                      SizedBox(
+                        height: 48,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          children: [
+                            for (final tag in tags)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: FilterChip(
+                                  label: Text(tag),
+                                  selected: tag == _tag,
+                                  onSelected: (value) =>
+                                      setState(() => _tag = value ? tag : null),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
-                    ),
                     Expanded(
                       child: visible.isEmpty
                           ? _NoMatches(
                               query: _query.trim(),
-                              onClear: _clearSearch,
+                              onClear: () {
+                                _clearSearch();
+                                setState(() => _tag = null);
+                              },
                             )
                           : ListView.separated(
                               padding: const EdgeInsets.fromLTRB(
                                 16,
-                                16,
+                                12,
                                 16,
                                 96,
                               ),
@@ -344,27 +362,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                   const SizedBox(height: 8),
                               itemBuilder: (context, index) {
                                 final thread = visible[index];
-                                return Dismissible(
-                                  key: ValueKey<String>(thread.id),
-                                  direction: DismissDirection.endToStart,
-                                  background: _SwipeBackground(),
-                                  confirmDismiss: (_) => _dismissThread(thread),
-                                  child: _ThreadCard(
-                                    thread: thread,
-                                    subtitle: _dateFormat.format(
-                                      thread.createdAt,
-                                    ),
-                                    surfaceLabel: _surfaceLabel(thread),
-                                    onLongPress: () {
-                                      _showSimilarThreads(
-                                        context,
-                                        thread,
-                                        items,
-                                        embeddings,
-                                      );
-                                    },
+                                final card = _ThreadCard(
+                                  thread: thread,
+                                  subtitle: _dateFormat.format(
+                                    thread.createdAt,
                                   ),
+                                  surfaceLabel: _surfaceLabel(thread),
                                 );
+                                return _archived
+                                    ? card
+                                    : Dismissible(
+                                        key: ValueKey(thread.id),
+                                        direction: DismissDirection.endToStart,
+                                        background: _SwipeBackground(),
+                                        confirmDismiss: (_) async {
+                                          await _archive(thread);
+                                          return false;
+                                        },
+                                        child: card,
+                                      );
                               },
                             ),
                     ),
@@ -394,84 +410,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 }
 
-/// Temporary debug view: the three threads whose mock embeddings are closest
-/// to [selected]. Long-press a thread to open it.
-Future<void> _showSimilarThreads(
-  BuildContext context,
-  GhostThread selected,
-  List<GhostThread> allThreads,
-  EmbeddingService embeddings,
-) {
-  final ranked = <({GhostThread thread, double score})>[
-    for (final thread in allThreads)
-      if (thread.id != selected.id)
-        (
-          thread: thread,
-          score: embeddings.cosineSimilarity(
-            selected.embedding,
-            thread.embedding,
-          ),
-        ),
-  ]..sort((a, b) => b.score.compareTo(a.score));
-  final top = ranked.take(3).toList();
-
-  return showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    builder: (context) {
-      final theme = Theme.of(context);
-
-      return SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Most similar threads', style: theme.textTheme.titleMedium),
-              const SizedBox(height: 4),
-              Text(
-                'Debug preview — cosine similarity of mock embeddings',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 8),
-              if (top.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  child: Text(
-                    'No other threads to compare yet.',
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                )
-              else
-                for (final entry in top)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      entry.thread.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(
-                      _HomeScreenState._dateFormat.format(
-                        entry.thread.createdAt,
-                      ),
-                    ),
-                    trailing: Text(
-                      entry.score.toStringAsFixed(3),
-                      style: theme.textTheme.labelLarge,
-                    ),
-                  ),
-            ],
-          ),
-        ),
-      );
-    },
-  );
-}
-
 class _SwipeBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -485,7 +423,7 @@ class _SwipeBackground extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
       ),
       child: Icon(
-        Icons.delete_outline,
+        Icons.archive_outlined,
         color: theme.colorScheme.onErrorContainer,
       ),
     );
@@ -497,13 +435,11 @@ class _ThreadCard extends StatelessWidget {
     required this.thread,
     required this.subtitle,
     required this.surfaceLabel,
-    required this.onLongPress,
   });
 
   final GhostThread thread;
   final String subtitle;
   final String surfaceLabel;
-  final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -526,6 +462,13 @@ class _ThreadCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(subtitle, style: theme.textTheme.bodySmall),
+              if (thread.tags.isNotEmpty)
+                Text(
+                  thread.tags.map((tag) => '#$tag').join(' '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              if (thread.pinned) const Icon(Icons.push_pin, size: 15),
               if (thread.surfaceCount > 0) ...[
                 const SizedBox(height: 4),
                 Row(
@@ -567,7 +510,6 @@ class _ThreadCard extends StatelessWidget {
             ),
           );
         },
-        onLongPress: onLongPress,
       ),
     );
   }

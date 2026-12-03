@@ -36,7 +36,7 @@ class ThreadMatch {
 class MatchingService {
   MatchingService({this.embeddings = const EmbeddingService()});
 
-  final EmbeddingService embeddings;
+  final EmbeddingProvider embeddings;
 
   static const double embeddingWeight = 0.65;
   static const double contextWeight = 0.35;
@@ -53,7 +53,7 @@ class MatchingService {
     final matches = <ThreadMatch>[];
 
     for (final thread in threads) {
-      if (!thread.isActive) {
+      if (!thread.isActive || thread.archived) {
         continue;
       }
 
@@ -79,7 +79,10 @@ class MatchingService {
           score: score,
           embeddingScore: embeddingScore,
           contextScore: contextResult.score,
-          reasons: contextResult.reasons,
+          reasons: [
+            if ((embeddingScore ?? 0) >= 0.25) 'Similar to your focus',
+            ...contextResult.reasons,
+          ],
         ),
       );
     }

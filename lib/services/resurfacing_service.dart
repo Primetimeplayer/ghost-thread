@@ -90,14 +90,7 @@ class ResurfacingService {
         : const <GhostThread>[];
     final text = focus.isNotEmpty
         ? focus
-        : recent
-              .map(
-                (thread) => [
-                  thread.content,
-                  if (thread.notes.isNotEmpty) thread.notes.last.text,
-                ].join(' '),
-              )
-              .join(' ');
+        : recent.map((thread) => [thread.searchableText].join(' ')).join(' ');
     final matches = matching.rankThreads(
       threads: threads,
       context: ambient,
@@ -147,7 +140,7 @@ class ResurfacingService {
           final edited = thread.editedAt ?? thread.createdAt;
           return !edited.isAfter(moment) &&
               edited.isAfter(cutoff) &&
-              (thread.content.isNotEmpty || thread.notes.isNotEmpty);
+              (thread.searchableText.trim().isNotEmpty);
         }).toList()..sort(
           (a, b) =>
               (b.editedAt ?? b.createdAt).compareTo(a.editedAt ?? a.createdAt),
@@ -353,7 +346,9 @@ class ResurfacingService {
           ?thread.lastSurfaced,
         ].reduce((a, b) => a.isAfter(b) ? a : b);
         if (mostRecent.isBefore(cutoff)) {
-          changes[thread.id] = thread.copyWith(isActive: false).toJson();
+          changes[thread.id] = thread
+              .copyWith(isActive: false, updatedAt: now ?? DateTime.now())
+              .toJson();
         }
       }
       await box.putAll(changes);

@@ -14,7 +14,6 @@ import 'screens/home_screen.dart';
 import 'screens/thread_detail_screen.dart';
 import 'screens/thread_edit_screen.dart';
 import 'services/background_runtime.dart';
-import 'services/embedding_service.dart';
 import 'services/home_widget_service.dart';
 import 'services/notification_service.dart';
 import 'services/private_store.dart';
@@ -30,12 +29,6 @@ Future<void> main() async {
   final store = await PrivateStore.open();
   final storage = StorageService(store);
   final settings = await SettingsService.init(store);
-
-  try {
-    await storage.backfillEmbeddings(const EmbeddingService());
-  } on Object {
-    debugPrint('Embedding backfill could not finish.');
-  }
 
   final notifications = NotificationService.instance;
   await notifications.init(
@@ -133,6 +126,7 @@ class GhostThreadApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(reembeddingProgressProvider);
     final themeMode = ref.watch(
       settingsProvider.select((settings) => settings.themeMode),
     );

@@ -34,6 +34,12 @@ class GhostThread {
     this.transcript = '',
     this.transcriptState,
     this.editedAt,
+    this.updatedAt,
+    this.embeddingVersion = '',
+    this.tags = const [],
+    this.linkedIds = const [],
+    this.archived = false,
+    this.pinned = false,
     this.notes = const [],
     this.contextAtCreation = const <String, dynamic>{},
     this.embedding = const <double>[],
@@ -71,6 +77,12 @@ class GhostThread {
   /// When the thought was captured.
   final DateTime createdAt;
   final DateTime? editedAt;
+  final DateTime? updatedAt;
+  final String embeddingVersion;
+  final List<String> tags;
+  final List<String> linkedIds;
+  final bool archived;
+  final bool pinned;
   final List<ThreadNote> notes;
 
   /// Snapshot of the device context at capture time. Empty for now.
@@ -98,6 +110,12 @@ class GhostThread {
     TranscriptState? transcriptState,
     DateTime? createdAt,
     DateTime? editedAt,
+    DateTime? updatedAt,
+    String? embeddingVersion,
+    List<String>? tags,
+    List<String>? linkedIds,
+    bool? archived,
+    bool? pinned,
     List<ThreadNote>? notes,
     Map<String, dynamic>? contextAtCreation,
     List<double>? embedding,
@@ -115,6 +133,12 @@ class GhostThread {
       transcriptState: transcriptState ?? this.transcriptState,
       createdAt: createdAt ?? this.createdAt,
       editedAt: editedAt ?? this.editedAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      embeddingVersion: embeddingVersion ?? this.embeddingVersion,
+      tags: tags ?? this.tags,
+      linkedIds: linkedIds ?? this.linkedIds,
+      archived: archived ?? this.archived,
+      pinned: pinned ?? this.pinned,
       notes: notes ?? this.notes,
       contextAtCreation: contextAtCreation ?? this.contextAtCreation,
       embedding: embedding ?? this.embedding,
@@ -137,6 +161,12 @@ class GhostThread {
       'transcriptState': transcriptState?.name,
       'createdAt': createdAt.toIso8601String(),
       'editedAt': editedAt?.toIso8601String(),
+      'updatedAt': updatedAt?.toIso8601String(),
+      'embeddingVersion': embeddingVersion,
+      'tags': tags,
+      'linkedIds': linkedIds,
+      'archived': archived,
+      'pinned': pinned,
       'notes': notes.map((note) => note.toMap()).toList(),
       'contextAtCreation': CoarsePlace.sanitize(contextAtCreation),
       'embedding': embedding,
@@ -161,6 +191,18 @@ class GhostThread {
           .asNameMap()[map['transcriptState']],
       createdAt: DateTime.parse(map['createdAt'] as String),
       editedAt: DateTime.tryParse(map['editedAt'] as String? ?? ''),
+      updatedAt: DateTime.tryParse(map['updatedAt'] as String? ?? ''),
+      embeddingVersion: map['embeddingVersion'] as String? ?? '',
+      tags: (map['tags'] as List? ?? const [])
+          .whereType<String>()
+          .toSet()
+          .toList(),
+      linkedIds: (map['linkedIds'] as List? ?? const [])
+          .whereType<String>()
+          .toSet()
+          .toList(),
+      archived: map['archived'] as bool? ?? false,
+      pinned: map['pinned'] as bool? ?? false,
       notes: [
         for (final note in map['notes'] as List? ?? const [])
           ThreadNote.fromMap(Map<String, dynamic>.from(note as Map)),

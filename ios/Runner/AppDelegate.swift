@@ -1,13 +1,16 @@
 import Flutter
 import UIKit
 import Speech
+import UniformTypeIdentifiers
 import UserNotifications
 import flutter_local_notifications
 import home_widget
 import workmanager_apple
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, UIDocumentPickerDelegate {
+  private var fileReply: FlutterResult?
+  private var fileLimit = 0
   private var recognition: SFSpeechRecognitionTask?
 
   override func application(
@@ -64,6 +67,60 @@ import workmanager_apple
       self?.transcribe(path: path, result: result)
     }
 
+    let files = FlutterMethodChannel(
+      name: "ghostthread/files", binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    files.setMethodCallHandler { [weak self] call, result in
+      guard call.method == "open", let limit = call.arguments as? Int else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      self?.openDocument(limit: limit, result: result)
+    }
+
+  }
+
+  private func openDocument(limit: Int, result: @escaping FlutterResult) {
+    guard fileReply == nil, let window = UIApplication.shared.connectedScenes
+      .compactMap({ $0 as? UIWindowScene }).flatMap({ $0.windows })
+      .first(where: { $0.isKeyWindow }), var presenter = window.rootViewController else {
+      result(FlutterError(code: "picker", message: "The document picker is unavailable.", details: nil))
+      return
+    }
+    while let next = presenter.presentedViewController { presenter = next }
+    fileReply = result
+    fileLimit = max(1, min(96 * 1024 * 1024, limit))
+    let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data], asCopy: false)
+    picker.delegate = self
+    presenter.present(picker, animated: true)
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    let reply = fileReply
+    fileReply = nil
+    reply?(nil)
+  }
+
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    guard let reply = fileReply else { return }
+    fileReply = nil
+    guard let url = urls.first else { reply(nil); return }
+    let limit = fileLimit
+    DispatchQueue.global(qos: .userInitiated).async {
+      let started = url.startAccessingSecurityScopedResource()
+      defer { if started { url.stopAccessingSecurityScopedResource() } }
+      do {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let bytes = try handle.read(upToCount: limit + 1) ?? Data()
+        guard bytes.count <= limit else { throw CocoaError(.fileReadTooLarge) }
+        DispatchQueue.main.async { reply(FlutterStandardTypedData(bytes: bytes)) }
+      } catch {
+        DispatchQueue.main.async {
+          reply(FlutterError(code: "read", message: "Could not read the selected file.", details: nil))
+        }
+      }
+    }
   }
 
   private func transcribe(path: String, result: @escaping FlutterResult) {

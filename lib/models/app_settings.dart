@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import '../services/coarse_place.dart';
+import 'context_template.dart';
+
 /// How the app picks its light or dark theme.
 enum AppThemeMode { system, light, dark }
 
@@ -20,6 +23,11 @@ class AppSettings {
     this.voiceCapture = true,
     this.offlineTranscript = true,
     this.photoCapture = true,
+    this.contextSearch = true,
+    this.suggestLinks = true,
+    this.suggestTags = true,
+    this.savedPlaces = const {},
+    this.templates = const [],
     this.focusText = '',
     this.useDevice = true,
     this.themeMode = AppThemeMode.system,
@@ -52,6 +60,11 @@ class AppSettings {
   final bool voiceCapture;
   final bool offlineTranscript;
   final bool photoCapture;
+  final bool contextSearch;
+  final bool suggestLinks;
+  final bool suggestTags;
+  final Map<String, String> savedPlaces;
+  final List<ContextTemplate> templates;
   final String focusText;
   final bool useDevice;
 
@@ -78,6 +91,11 @@ class AppSettings {
     bool? voiceCapture,
     bool? offlineTranscript,
     bool? photoCapture,
+    bool? contextSearch,
+    bool? suggestLinks,
+    bool? suggestTags,
+    Map<String, String>? savedPlaces,
+    List<ContextTemplate>? templates,
     String? focusText,
     bool? useDevice,
     AppThemeMode? themeMode,
@@ -101,6 +119,11 @@ class AppSettings {
       voiceCapture: voiceCapture ?? this.voiceCapture,
       offlineTranscript: offlineTranscript ?? this.offlineTranscript,
       photoCapture: photoCapture ?? this.photoCapture,
+      contextSearch: contextSearch ?? this.contextSearch,
+      suggestLinks: suggestLinks ?? this.suggestLinks,
+      suggestTags: suggestTags ?? this.suggestTags,
+      savedPlaces: savedPlaces ?? this.savedPlaces,
+      templates: templates ?? this.templates,
       focusText: focusText ?? this.focusText,
       useDevice: useDevice ?? this.useDevice,
       themeMode: themeMode ?? this.themeMode,
@@ -126,6 +149,11 @@ class AppSettings {
       'voiceCapture': voiceCapture,
       'offlineTranscript': offlineTranscript,
       'photoCapture': photoCapture,
+      'contextSearch': contextSearch,
+      'suggestLinks': suggestLinks,
+      'suggestTags': suggestTags,
+      'savedPlaces': savedPlaces,
+      'templates': templates.map((template) => template.toMap()).toList(),
       'focusText': focusText,
       'useDevice': useDevice,
       'themeMode': themeMode.name,
@@ -152,6 +180,18 @@ class AppSettings {
       voiceCapture: map['voiceCapture'] as bool? ?? true,
       offlineTranscript: map['offlineTranscript'] as bool? ?? true,
       photoCapture: map['photoCapture'] as bool? ?? true,
+      contextSearch: map['contextSearch'] as bool? ?? true,
+      suggestLinks: map['suggestLinks'] as bool? ?? true,
+      suggestTags: map['suggestTags'] as bool? ?? true,
+      savedPlaces: {
+        for (final entry in (map['savedPlaces'] as Map? ?? const {}).entries)
+          if (CoarsePlace.isValid(entry.key) && entry.value is String)
+            entry.key as String: entry.value as String,
+      },
+      templates: [
+        for (final entry in map['templates'] as List? ?? const [])
+          ContextTemplate.fromMap(Map<String, dynamic>.from(entry as Map)),
+      ],
       focusText: map['focusText'] as String? ?? '',
       useDevice: map['useDevice'] as bool? ?? true,
       themeMode: AppThemeMode.values.firstWhere(
