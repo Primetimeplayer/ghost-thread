@@ -1,12 +1,21 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val signingFile = rootProject.file("key.properties")
+val releaseProperties = Properties().apply {
+    if (signingFile.isFile) signingFile.inputStream().use(::load)
+}
+
+val withWear = providers.gradleProperty("withWear").orNull == "true"
+
 android {
     namespace = "com.ghostthread.ghost_thread"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -16,7 +25,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    if (withWear) {
+        sourceSets.getByName("main").java.srcDir("src/wearIntegration/kotlin")
+    }
+
     defaultConfig {
+        manifestPlaceholders["ghostWearEnabled"] = withWear.toString()
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.ghostthread.ghost_thread"
         // You can update the following values to match your application needs.
@@ -31,11 +45,27 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (signingFile.isFile) {
+            create("production") {
+                storeFile = rootProject.file(releaseProperties.getProperty("storeFile"))
+                storePassword = releaseProperties.getProperty("storePassword")
+                keyAlias = releaseProperties.getProperty("keyAlias")
+                keyPassword = releaseProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (signingFile.isFile) {
+                signingConfigs.getByName("production")
+            } else {
+                if (gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) }) {
+                    logger.warn("GhostThread: android/key.properties is missing. Signing the release with the debug key.")
+                }
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }
@@ -51,5 +81,9 @@ flutter {
 }
 
 dependencies {
+    implementation("com.google.zxing:core:3.5.3")
+    if (withWear) {
+        implementation("com.google.android.gms:play-services-wearable:19.0.0")
+    }
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

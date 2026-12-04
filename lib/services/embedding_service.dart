@@ -1,14 +1,17 @@
 import 'dart:math' as math;
 
-/// Deterministic, offline stand-in for a real text-embedding model.
-///
-/// Text is tokenized and hashed into a fixed-size vector (the "hashing trick")
-/// and then L2-normalized. Identical text always produces an identical vector,
-/// and texts that share words produce more similar vectors. The public shape
-/// ([embed] plus [cosineSimilarity]) stays the same when a real on-device model
-/// replaces the mock later.
-class EmbeddingService {
+abstract interface class EmbeddingProvider {
+  String get version;
+  List<double> embed(String text);
+  double cosineSimilarity(List<double> a, List<double> b);
+}
+
+/// Deterministic, bundled signed hashing with L2 normalization.
+class EmbeddingService implements EmbeddingProvider {
   const EmbeddingService();
+
+  @override
+  String get version => 'hash-v1';
 
   /// Length of every embedding produced by [embed].
   static const int dimensions = 384;
@@ -16,6 +19,7 @@ class EmbeddingService {
   static final RegExp _tokenPattern = RegExp(r"[a-z0-9']+");
 
   /// Produces a unit-length embedding for [text].
+  @override
   List<double> embed(String text) {
     final vector = List<double>.filled(dimensions, 0);
 
@@ -43,9 +47,10 @@ class EmbeddingService {
   ///
   /// Returns 0 when either vector is empty or all zeros, which is what threads
   /// captured before embeddings existed still hold.
+  @override
   double cosineSimilarity(List<double> a, List<double> b) {
-    final length = math.min(a.length, b.length);
-    if (length == 0) {
+    final length = a.length;
+    if (length == 0 || length != b.length) {
       return 0;
     }
 

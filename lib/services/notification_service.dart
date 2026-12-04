@@ -1,137 +1,225 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
-/// Local notifications for resurfaced threads.
-///
-/// A singleton because the plugin's tap callback outlives any widget. Web is
-/// skipped: browser surfaces are not part of this phase.
+import 'resurface_learning.dart';
+
+typedef NotificationHandler = void Function(NotificationResponse);
+
+class SurfaceAction {
+  const SurfaceAction(this.threadId, this.eventId, this.outcome);
+  final String threadId;
+  final String? eventId;
+  final SurfaceOutcome outcome;
+
+  static SurfaceAction? fromResponse(NotificationResponse response) {
+    final parts = response.payload?.split('/') ?? [];
+    if (parts.isEmpty ||
+        parts.length > 2 ||
+        parts.any((part) => !validId(part))) {
+      return null;
+    }
+    final outcome = switch (response.actionId) {
+      'kill' => SurfaceOutcome.killed,
+      'snooze' => SurfaceOutcome.snoozed,
+      'com.apple.UNNotificationDismissActionIdentifier' =>
+        SurfaceOutcome.dismissed,
+      _ => SurfaceOutcome.continued,
+    };
+    return SurfaceAction(
+      parts.first,
+      parts.length == 2 ? parts.last : null,
+      outcome,
+    );
+  }
+
+  static bool validId(String id) =>
+      RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(id);
+}
+
+/// Local notifications for background deliveries only.
 class NotificationService {
   NotificationService._();
-
   static final NotificationService instance = NotificationService._();
 
-  static const String channelId = 'ghost_thread_resurface';
-  static const String channelName = 'ghost_thread_resurface';
-  static const String channelDescription =
-      'Unfinished thoughts resurfaced at the right moment.';
-  static const int snippetLength = 80;
+  static const channelId = 'ghost_thread_resurface';
+  static const category = 'ghost_thread_actions';
+  static const privatePreview = 'You have an unfinished thought';
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
-
-  ValueChanged<String>? _onThreadTap;
   bool _ready = false;
 
-  /// Initializes the plugin and wires the tap callback.
-  ///
-  /// Returns quickly: permission prompts are requested in the background so
-  /// startup is never blocked.
-  Future<void> init({ValueChanged<String>? onThreadTap}) async {
-    _onThreadTap = onThreadTap;
-    if (kIsWeb) {
-      return;
-    }
-
+  Future<void> init({
+    NotificationHandler? onAction,
+    NotificationHandler? onBackgroundAction,
+  }) async {
+    if (kIsWeb || (_ready && onAction == null)) return;
     try {
-      const settings = InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-        iOS: DarwinInitializationSettings(
-          requestAlertPermission: false,
-          requestBadgePermission: false,
-          requestSoundPermission: false,
-        ),
+      final apple = DarwinInitializationSettings(
+        requestAlertPermission: false,
+        requestBadgePermission: false,
+        requestSoundPermission: false,
+        notificationCategories: [
+          DarwinNotificationCategory(
+            category,
+            actions: [
+              DarwinNotificationAction.plain(
+                'continue',
+                'Continue',
+                options: {DarwinNotificationActionOption.foreground},
+              ),
+              DarwinNotificationAction.plain('snooze', 'Snooze 1 h'),
+              DarwinNotificationAction.plain(
+                'kill',
+                'Kill',
+                options: {DarwinNotificationActionOption.destructive},
+              ),
+            ],
+            options: const {
+              DarwinNotificationCategoryOption.customDismissAction,
+            },
+          ),
+        ],
       );
-
-      await _plugin.initialize(
-        settings: settings,
-        onDidReceiveNotificationResponse: (response) {
-          final threadId = response.payload;
-          if (threadId != null && threadId.isNotEmpty) {
-            _onThreadTap?.call(threadId);
-          }
-        },
-      );
-      _ready = true;
-      unawaited(_requestPermissions());
-    } on Object catch (error) {
-      debugPrint('Notifications unavailable: $error');
+      _ready =
+          await _plugin.initialize(
+            settings: InitializationSettings(
+              android: const AndroidInitializationSettings(
+                '@mipmap/ic_launcher',
+              ),
+              iOS: apple,
+              macOS: apple,
+              linux: const LinuxInitializationSettings(
+                defaultActionName: 'Open GhostThread',
+              ),
+              windows: const WindowsInitializationSettings(
+                appName: 'GhostThread',
+                appUserModelId: 'GhostThread.Local.GhostThread',
+                guid: '9657b538-a126-4a2d-b017-73edc4fe3a1c',
+              ),
+            ),
+            onDidReceiveNotificationResponse: onAction,
+            onDidReceiveBackgroundNotificationResponse: onBackgroundAction,
+          ) ??
+          false;
+    } on Object {
+      _ready = false;
     }
   }
 
-  Future<void> _requestPermissions() async {
+  Future<bool> requestPermission() async {
+    if (!_ready) return false;
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    if (android != null) {
+      return await android.requestNotificationsPermission() ?? false;
+    }
+    final ios = _plugin
+        .resolvePlatformSpecificImplementation<
+          IOSFlutterLocalNotificationsPlugin
+        >();
+    if (ios != null) {
+      return await ios.requestPermissions(
+            alert: true,
+            badge: false,
+            sound: true,
+          ) ??
+          false;
+    }
+    final mac = _plugin
+        .resolvePlatformSpecificImplementation<
+          MacOSFlutterLocalNotificationsPlugin
+        >();
+    if (mac != null) {
+      return await mac.requestPermissions(
+            alert: true,
+            badge: false,
+            sound: true,
+          ) ??
+          false;
+    }
+    return true;
+  }
+
+  Future<NotificationResponse?> launchResponse() async {
+    if (!_ready) return null;
     try {
-      await _plugin
+      final info = await _plugin.getNotificationAppLaunchDetails();
+      return info?.didNotificationLaunchApp == true
+          ? info!.notificationResponse
+          : null;
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<void> clearPreviews() async {
+    if (_ready) await _plugin.cancelAll();
+  }
+
+  Future<bool> showResurface({
+    required SurfaceEvent event,
+    required String snippet,
+    required bool hidePreview,
+  }) async {
+    if (!_ready) return false;
+    try {
+      final android = _plugin
           .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin
-          >()
-          ?.requestNotificationsPermission();
-      await _plugin
+          >();
+      if (android != null && await android.areNotificationsEnabled() == false) {
+        return false;
+      }
+      final ios = _plugin
           .resolvePlatformSpecificImplementation<
             IOSFlutterLocalNotificationsPlugin
-          >()
-          ?.requestPermissions(alert: true, badge: true, sound: true);
-    } on Object catch (error) {
-      debugPrint('Notification permission request failed: $error');
-    }
-  }
-
-  /// The thread id if the app was launched from a resurfacing notification.
-  Future<String?> launchPayload() async {
-    if (!_ready) {
-      return null;
-    }
-
-    try {
-      final details = await _plugin.getNotificationAppLaunchDetails();
-      if (details == null || !details.didNotificationLaunchApp) {
-        return null;
+          >();
+      if (ios != null && (await ios.checkPermissions())?.isEnabled == false) {
+        return false;
       }
-      return details.notificationResponse?.payload;
-    } on Object catch (error) {
-      debugPrint('Could not read notification launch details: $error');
-      return null;
-    }
-  }
-
-  /// Shows the "Remember this unfinished thought?" notification for [threadId].
-  Future<void> showResurface({
-    required String threadId,
-    required String snippet,
-  }) async {
-    if (!_ready) {
-      return;
-    }
-
-    try {
       await _plugin.show(
-        id: threadId.hashCode & 0x7fffffff,
-        title: 'Remember this unfinished thought?',
-        body: truncateSnippet(snippet),
+        id: event.id.hashCode & 0x7fffffff,
+        title: 'GhostThread',
+        body: hidePreview || snippet.trim().isEmpty
+            ? privatePreview
+            : truncateSnippet(snippet),
         notificationDetails: const NotificationDetails(
           android: AndroidNotificationDetails(
             channelId,
-            channelName,
-            channelDescription: channelDescription,
-            importance: Importance.high,
-            priority: Priority.high,
+            'Thought resurfacing',
+            channelDescription:
+                'Unfinished thoughts resurfaced at the right moment.',
+            importance: Importance.defaultImportance,
+            actions: [
+              AndroidNotificationAction(
+                'continue',
+                'Continue',
+                showsUserInterface: true,
+              ),
+              AndroidNotificationAction('snooze', 'Snooze 1 h'),
+              AndroidNotificationAction('kill', 'Kill'),
+            ],
           ),
-          iOS: DarwinNotificationDetails(),
+          iOS: DarwinNotificationDetails(
+            categoryIdentifier: category,
+            dismissIsolate: NotificationDismissedIsolate.background,
+          ),
+          macOS: DarwinNotificationDetails(categoryIdentifier: category),
         ),
-        payload: threadId,
+        payload: '${event.threadId}/${event.id}',
       );
-    } on Object catch (error) {
-      debugPrint('Could not show resurface notification: $error');
+      return true;
+    } on Object {
+      return false;
     }
   }
 
-  /// Collapses whitespace and shortens to about [snippetLength] characters.
-  static String truncateSnippet(String text) {
-    final collapsed = text.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (collapsed.length <= snippetLength) {
-      return collapsed;
-    }
-    return '${collapsed.substring(0, snippetLength - 1)}…';
+  static String truncateSnippet(String text, {int limit = 80}) {
+    final chars = text.replaceAll(RegExp(r'\s+'), ' ').trim().runes.toList();
+    if (chars.length <= limit) return String.fromCharCodes(chars);
+    return '${String.fromCharCodes(chars.take(limit - 1))}…';
   }
 }

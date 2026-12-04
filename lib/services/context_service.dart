@@ -3,31 +3,28 @@ import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
-/// Keys written into [GhostThread.contextAtCreation].
-///
-/// Shared with `MatchingService` so capture and scoring never drift apart.
+import '../models/app_settings.dart';
+import 'automation_service.dart';
+import 'coarse_place.dart';
+import 'storage_service.dart';
+
 abstract final class ContextKeys {
-  static const String hour = 'hour';
-  static const String weekday = 'weekday';
-  static const String isWeekend = 'isWeekend';
-  static const String timeZoneOffsetMinutes = 'timeZoneOffsetMinutes';
-  static const String timeZoneName = 'timeZoneName';
-  static const String platform = 'platform';
-  static const String deviceModel = 'deviceModel';
-  static const String batteryLevel = 'batteryLevel';
-  static const String batteryState = 'batteryState';
-  static const String latitude = 'latitude';
-  static const String longitude = 'longitude';
-  static const String locationAccuracyMeters = 'locationAccuracyMeters';
+  static const hour = 'hour';
+  static const weekday = 'weekday';
+  static const isWeekend = 'isWeekend';
+  static const timeZoneOffsetMinutes = 'timeZoneOffsetMinutes';
+  static const timeZoneName = 'timeZoneName';
+  static const platform = 'platform';
+  static const deviceModel = 'deviceModel';
+  static const activeApp = 'activeApp';
+  static const batteryLevel = 'batteryLevel';
+  static const batteryState = 'batteryState';
+  static const place = CoarsePlace.key;
 }
 
-/// Collects lightweight ambient context, fully on-device.
-///
-/// Every signal is best-effort: anything unavailable (permission denied, plugin
-/// missing on the platform) is simply left out of the map rather than failing
-/// the capture.
 class ContextService {
   ContextService({
+    required this.storage,
     Battery? battery,
     DeviceInfoPlugin? deviceInfo,
     DateTime Function()? clock,
@@ -35,27 +32,39 @@ class ContextService {
        _deviceInfo = deviceInfo ?? DeviceInfoPlugin(),
        _clock = clock ?? DateTime.now;
 
+  final StorageService storage;
   final Battery _battery;
   final DeviceInfoPlugin _deviceInfo;
   final DateTime Function() _clock;
+  static const _fixKey = 'coarse_fix';
+  static const _lookupKey = 'coarse_lookup_at';
+  static const fixLifetime = Duration(minutes: 15);
 
-  static const Duration _locationTimeout = Duration(seconds: 4);
+  static bool get supportsLocation =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
-  /// Signals known immediately, without any plugin round-trips.
-  Future<Map<String, dynamic>> captureContext() async {
+  Future<Map<String, dynamic>> captureContext({
+    required AppSettings settings,
+    bool refreshLocation = false,
+  }) async {
     final now = _clock();
-
+    final signals = await Future.wait([
+      if (settings.useBattery) _batteryContext(),
+      if (settings.useDevice) _deviceContext(),
+      if (settings.useLocation && supportsLocation)
+        _locationContext(refresh: refreshLocation),
+    ]);
     return <String, dynamic>{
-      ContextKeys.hour: now.hour,
-      ContextKeys.weekday: now.weekday,
-      ContextKeys.isWeekend:
-          now.weekday == DateTime.saturday || now.weekday == DateTime.sunday,
-      ContextKeys.timeZoneOffsetMinutes: now.timeZoneOffset.inMinutes,
-      ContextKeys.timeZoneName: now.timeZoneName,
-      ContextKeys.platform: kIsWeb ? 'web' : defaultTargetPlatform.name,
-      ...await _batteryContext(),
-      ...await _deviceContext(),
-      ...await _locationContext(),
+      if (settings.useTime) ...{
+        ContextKeys.hour: now.hour,
+        ContextKeys.weekday: now.weekday,
+        ContextKeys.isWeekend: now.weekday >= DateTime.saturday,
+        ContextKeys.timeZoneOffsetMinutes: now.timeZoneOffset.inMinutes,
+        ContextKeys.timeZoneName: now.timeZoneName,
+      },
+      for (final signal in signals) ...signal,
     };
   }
 
@@ -63,81 +72,122 @@ class ContextService {
     try {
       final level = await _battery.batteryLevel;
       final state = await _battery.batteryState;
-      return <String, dynamic>{
+      return {
         ContextKeys.batteryLevel: level,
-        if (state != BatteryState.unknown)
-          ContextKeys.batteryState: state.name,
+        if (state != BatteryState.unknown) ContextKeys.batteryState: state.name,
       };
-    } on Object catch (error) {
-      debugPrint('Battery context unavailable: $error');
-      return const <String, dynamic>{};
+    } on Object {
+      return {};
     }
   }
 
   Future<Map<String, dynamic>> _deviceContext() async {
+    final platform = kIsWeb ? 'web' : defaultTargetPlatform.name;
+    String? model;
+    String? activeApp;
     try {
-      final model = await _deviceModel();
-      if (model == null || model.isEmpty) {
-        return const <String, dynamic>{};
+      if (kIsWeb) {
+        model = (await _deviceInfo.webBrowserInfo).browserName.name;
+      } else {
+        switch (defaultTargetPlatform) {
+          case TargetPlatform.android:
+            final info = await _deviceInfo.androidInfo;
+            model = '${info.manufacturer} ${info.model}'.trim();
+          case TargetPlatform.iOS:
+            model = (await _deviceInfo.iosInfo).utsname.machine;
+          case TargetPlatform.macOS:
+            model = (await _deviceInfo.macOsInfo).model;
+          case TargetPlatform.windows:
+            model = (await _deviceInfo.windowsInfo).productName;
+          case TargetPlatform.linux:
+            model = (await _deviceInfo.linuxInfo).id;
+          default:
+            break;
+        }
       }
-      return <String, dynamic>{ContextKeys.deviceModel: model};
-    } on Object catch (error) {
-      debugPrint('Device context unavailable: $error');
-      return const <String, dynamic>{};
+      if (AutomationService.desktop) {
+        activeApp = await AutomationService.activeApp();
+      }
+    } on Object {
+      // The OS remains a usable signal when its device model is unavailable.
     }
+    return {
+      ContextKeys.platform: platform,
+      if (activeApp != null && activeApp.isNotEmpty)
+        ContextKeys.activeApp: activeApp,
+      if (model != null && model.isNotEmpty) ContextKeys.deviceModel: model,
+    };
   }
 
-  Future<String?> _deviceModel() async {
-    if (kIsWeb) {
-      final info = await _deviceInfo.webBrowserInfo;
-      return info.browserName.name;
+  /// Called exclusively from the Location control in Settings.
+  Future<bool> requestLocationAccess() async {
+    if (!supportsLocation || !await Geolocator.isLocationServiceEnabled()) {
+      return false;
     }
-
-    switch (defaultTargetPlatform) {
-      case TargetPlatform.android:
-        final info = await _deviceInfo.androidInfo;
-        return '${info.manufacturer} ${info.model}'.trim();
-      case TargetPlatform.iOS:
-        final info = await _deviceInfo.iosInfo;
-        return info.utsname.machine;
-      default:
-        return null;
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
     }
+    if (!_granted(permission)) return false;
+    await _locationContext(refresh: true);
+    return true;
   }
 
-  /// Approximate location, only when the app already has permission.
-  ///
-  /// Never prompts: a capture should not be interrupted by a permission dialog.
-  Future<Map<String, dynamic>> _locationContext() async {
+  Future<void> clearLocation() =>
+      storage.metadata((box) => box.deleteAll([_fixKey, _lookupKey]));
+
+  Future<Map<String, dynamic>> _locationContext({required bool refresh}) async {
     try {
-      if (!await Geolocator.isLocationServiceEnabled()) {
-        return const <String, dynamic>{};
+      if (!await Geolocator.isLocationServiceEnabled() ||
+          !_granted(await Geolocator.checkPermission())) {
+        return {};
       }
-
-      final permission = await Geolocator.checkPermission();
-      if (permission != LocationPermission.whileInUse &&
-          permission != LocationPermission.always) {
-        return const <String, dynamic>{};
-      }
-
+      final now = _clock();
+      final cached = await storage.metadata((box) async {
+        final fix = box.get(_fixKey);
+        final captured = fix is Map
+            ? DateTime.tryParse(fix['at'] as String? ?? '')
+            : null;
+        final lastLookup = DateTime.tryParse(
+          box.get(_lookupKey) as String? ?? '',
+        );
+        final fresh =
+            captured != null &&
+            !captured.isAfter(now) &&
+            now.difference(captured) < fixLifetime;
+        final mayRefresh =
+            refresh &&
+            !fresh &&
+            (lastLookup == null ||
+                lastLookup.isAfter(now) ||
+                now.difference(lastLookup) >= fixLifetime);
+        if (mayRefresh) await box.put(_lookupKey, now.toIso8601String());
+        return (
+          hash: fresh ? (fix as Map)['hash'] as String? : null,
+          refresh: mayRefresh,
+        );
+      });
+      if (cached.hash case final hash?) return {ContextKeys.place: hash};
+      if (!cached.refresh) return {};
       final position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.low,
-          timeLimit: _locationTimeout,
+          accuracy: LocationAccuracy.lowest,
+          timeLimit: Duration(seconds: 3),
         ),
       );
-
-      return <String, dynamic>{
-        // ~11 m precision is plenty for matching and keeps data coarse.
-        ContextKeys.latitude: _round(position.latitude),
-        ContextKeys.longitude: _round(position.longitude),
-        ContextKeys.locationAccuracyMeters: _round(position.accuracy),
-      };
-    } on Object catch (error) {
-      debugPrint('Location context unavailable: $error');
-      return const <String, dynamic>{};
+      final hash = CoarsePlace.encode(position.latitude, position.longitude);
+      if (hash == null) return {};
+      await storage.metadata((box) async {
+        if (box.get(_lookupKey) != now.toIso8601String()) return;
+        await box.put(_fixKey, {'hash': hash, 'at': now.toIso8601String()});
+      });
+      return {ContextKeys.place: hash};
+    } on Object {
+      return {};
     }
   }
 
-  static double _round(double value) => double.parse(value.toStringAsFixed(4));
+  static bool _granted(LocationPermission permission) =>
+      permission == LocationPermission.whileInUse ||
+      permission == LocationPermission.always;
 }
