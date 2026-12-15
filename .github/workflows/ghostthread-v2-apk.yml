@@ -1,0 +1,63 @@
+name: GhostThread v2 Android test APK
+
+on:
+  push:
+    branches: [build/ghostthread-v2-apk]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CI: 'true'
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+      GRADLE_OPTS: -Dorg.gradle.workers.max=2
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Flutter and Android SDK 37
+        run: |
+          git clone --quiet --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" --version
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0"
+
+      - name: Build universal APK with temporary Android debug signing
+        run: |
+          test ! -f android/key.properties
+          flutter pub get --enforce-lockfile
+          flutter build apk --release --no-pub
+
+      - name: Verify signature, package, version and ARM64 support
+        run: |
+          apk=GhostThread-v2.0.0.apk
+          cp build/app/outputs/flutter-apk/app-release.apk "$apk"
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='com.ghostthread.ghost_thread' versionCode='2' versionName='2.0.0'" "$RUNNER_TEMP/badging.txt"
+          grep "^native-code: .*'arm64-v8a'" "$RUNNER_TEMP/badging.txt"
+          sha256sum "$apk" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Save installable APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: GhostThread-v2.0.0-Android
+          path: GhostThread-v2.0.0.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Run Flutter tests
+        run: flutter test --no-pub --reporter expanded
