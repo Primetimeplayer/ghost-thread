@@ -9,6 +9,7 @@ permissions:
 
 jobs:
   build:
+    if: ${{ !contains(github.event.head_commit.message, '[check-live]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -78,6 +79,7 @@ jobs:
 
   tests:
     needs: build
+    if: always() && (needs.build.result == 'success' || needs.build.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -85,17 +87,39 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v5
+        if: needs.build.result == 'success'
         with:
           name: ghostthread-web-v2
           path: public/ghost-thread
-      - name: Run Flutter and iPad browser checks
+      - uses: actions/checkout@v5
+        if: needs.build.result == 'skipped'
+        with:
+          ref: gh-pages
+          path: public/ghost-thread
+          persist-credentials: false
+      - name: Install browser test tools
         run: |
           npm install --prefix "$RUNNER_TEMP/qa" --no-fund --no-audit playwright@1.62.0
-          "$RUNNER_TEMP/qa/node_modules/.bin/playwright" install --with-deps webkit chromium
+          "$RUNNER_TEMP/qa/node_modules/.bin/playwright" install --with-deps --only-shell webkit chromium
           cp tools/web_smoke.cjs "$RUNNER_TEMP/qa/"
-          python3 -m http.server 8117 --bind 127.0.0.1 --directory public >/dev/null 2>&1 &
-          trap 'kill $!' EXIT
-          node "$RUNNER_TEMP/qa/web_smoke.cjs"
+      - name: Test the public app in WebKit and Chromium
+        if: needs.build.result == 'skipped'
+        env:
+          TEST_URL: https://primetimeplayer.github.io/ghost-thread/
+        run: node "$RUNNER_TEMP/qa/web_smoke.cjs"
+      - name: Test offline startup with the local server stopped
+        if: ${{ !cancelled() }}
+        run: |
+          status=0
+          for engine in webkit chromium; do
+            python3 -m http.server 8117 --bind 127.0.0.1 --directory public >/dev/null 2>&1 &
+            pid=$!
+            sleep 1
+            ENGINE="$engine" LOCAL_SERVER_PID="$pid" node "$RUNNER_TEMP/qa/web_smoke.cjs" || status=1
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" || true
+          done
+          exit "$status"
       - uses: actions/upload-artifact@v6
         if: always()
         with:
