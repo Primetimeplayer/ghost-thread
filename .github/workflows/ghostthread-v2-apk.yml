@@ -31,7 +31,16 @@ jobs:
           git clone --quiet --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/flutter/bin/flutter" --version
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0"
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdk" --list > "$RUNNER_TEMP/packages"
+          grep -E '^ *([[:space:]]*platforms;android-37|build-tools;3[67]\.)' "$RUNNER_TEMP/packages" || true
+          ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools"
+          platform=$(awk '$1 ~ /^platforms;android-37(\.0)?$/ {print $1; exit}' "$RUNNER_TEMP/packages")
+          if [[ -n "$platform" && ! -f "$ANDROID_HOME/platforms/${platform#*;}/android.jar" ]]; then
+            "$sdk" "$platform"
+          fi
+          # Let the Android Gradle plugin resolve any remaining SDK or NDK components.
+          df -h "$RUNNER_TEMP"
 
       - name: Build universal APK with temporary Android debug signing
         run: |
@@ -43,7 +52,7 @@ jobs:
         run: |
           apk=GhostThread-v2.0.0.apk
           cp build/app/outputs/flutter-apk/app-release.apk "$apk"
-          tools="$ANDROID_HOME/build-tools/37.0.0"
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
           grep -F "package: name='com.ghostthread.ghost_thread' versionCode='2' versionName='2.0.0'" "$RUNNER_TEMP/badging.txt"
