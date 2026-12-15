@@ -1,5 +1,5 @@
 // Run from the repository root with the release served under /ghost-thread/.
-const { webkit, chromium } = require('playwright');
+const { webkit, chromium, devices } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const url = process.env.TEST_URL || 'http://127.0.0.1:8117/ghost-thread/';
@@ -18,6 +18,7 @@ async function test(engine) {
   const name = engine.name() + (live ? '-live' : '-offline');
   const browser = await engine.launch();
   const ctx = await browser.newContext({
+    ...(engine === webkit ? { userAgent: devices['iPad Pro 11'].userAgent } : {}),
     viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true,
     deviceScaleFactor: 1, colorScheme: 'light'
   });
@@ -76,7 +77,20 @@ async function test(engine) {
     await snap('reopened');
     await page.setViewportSize({width:1180,height:820});
     await page.waitForTimeout(800);
-    await snap('landscape');
+    const screen = await snap('landscape');
+    // Semantics alone survive a blank CanvasKit surface. Inspect actual pixels.
+    const painted = await page.evaluate(async data => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,' + data;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 160;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0, 256, 160);
+      return new Set(ctx.getImageData(0, 0, 256, 160).data).size;
+    }, screen.toString('base64'));
+    assert.ok(painted > 12, 'Blank screen after tablet rotation');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),1180);
     const tree = await page.locator('body').ariaSnapshot();
     console.log(name, tree.slice(0,1000));

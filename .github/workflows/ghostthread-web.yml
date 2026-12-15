@@ -98,9 +98,10 @@ jobs:
           path: public/ghost-thread
           persist-credentials: false
       - name: Install browser test tools
+        timeout-minutes: 5
         run: |
           npm install --prefix "$RUNNER_TEMP/qa" --no-fund --no-audit playwright@1.62.0
-          "$RUNNER_TEMP/qa/node_modules/.bin/playwright" install --with-deps --only-shell webkit chromium
+          "$RUNNER_TEMP/qa/node_modules/.bin/playwright" install --with-deps webkit chromium
           cp tools/web_smoke.cjs "$RUNNER_TEMP/qa/"
       - name: Test the public app in WebKit and Chromium
         if: needs.build.result == 'skipped'
