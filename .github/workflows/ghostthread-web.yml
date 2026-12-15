@@ -1,0 +1,105 @@
+name: Build GhostThread v2 for the web
+
+on:
+  push:
+    branches: ['build/ghostthread-web-v2']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Install Flutter 3.50.1
+        run: |
+          git clone --quiet --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" --version
+      - name: Compile the offline web application
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter build web --release --no-pub --no-web-resources-cdn --base-href /ghost-thread/
+          cd build/web
+          node <<'JS'
+          const fs = require('node:fs');
+          const html = fs.readFileSync('index.html', 'utf8');
+          if (!html.includes('<base href="/ghost-thread/">')) throw Error('Missing base path');
+          if (!html.includes('apple-touch-icon')) throw Error('Missing iOS icon');
+          const sw = fs.readFileSync('service_worker.js', 'utf8');
+          const assets = sw.split('const SHELL_ASSETS = [')[1].split('];')[0].matchAll(/'([^']+)'/g);
+          for (const [, file] of assets) if (!fs.existsSync(file)) throw Error('Missing asset: ' + file);
+          if (!fs.existsSync('offline.html')) throw Error('Missing fallback');
+          const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
+          if (manifest.display !== 'standalone' || manifest.id !== './') throw Error('Invalid manifest');
+          for (const icon of manifest.icons) if (!fs.existsSync(icon.src)) throw Error(icon.src);
+          JS
+          du -sh .
+          sha256sum index.html main.dart.js service_worker.js
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ghostthread-web-v2
+          path: build/web/
+          if-no-files-found: error
+          retention-days: 7
+
+  stage:
+    needs: build
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: ghostthread-web-v2
+          path: ${{ runner.temp }}/site
+      - name: Stage only the compiled site for publication
+        run: |
+          export GIT_INDEX_FILE="$RUNNER_TEMP/site-index"
+          export GIT_WORK_TREE="$RUNNER_TEMP/site"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          touch "$GIT_WORK_TREE/.nojekyll"
+          git add -f -A -- :/
+          tree=$(git write-tree)
+          git ls-tree "$tree"
+          git cat-file -e "$tree:index.html"
+          commit=$(git commit-tree "$tree" -m "GhostThread web build from $GITHUB_SHA")
+          git push origin "$commit:refs/heads/web-dist/$GITHUB_RUN_ID"
+
+  tests:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: ghostthread-web-v2
+          path: public/ghost-thread
+      - name: Run Flutter and iPad browser checks
+        run: |
+          npm install --prefix "$RUNNER_TEMP/qa" --no-fund --no-audit playwright@1.62.0
+          "$RUNNER_TEMP/qa/node_modules/.bin/playwright" install --with-deps webkit chromium
+          cp tools/web_smoke.cjs "$RUNNER_TEMP/qa/"
+          python3 -m http.server 8117 --bind 127.0.0.1 --directory public >/dev/null 2>&1 &
+          trap 'kill $!' EXIT
+          node "$RUNNER_TEMP/qa/web_smoke.cjs"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: tablet-checks
+          path: checks/
+          retention-days: 3
+          if-no-files-found: ignore

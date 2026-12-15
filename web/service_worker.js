@@ -2,7 +2,7 @@
 
 // Flutter 3.50 ships a flutter_service_worker.js that only unregisters itself,
 // so GhostThread keeps its own worker for the app shell.
-const VERSION = 'v2.0.0';
+const VERSION = 'v2.0.0-web.1';
 const SHELL_CACHE = `ghostthread-shell-${VERSION}`;
 const RUNTIME_CACHE = `ghostthread-runtime-${VERSION}`;
 const OFFLINE_URL = 'offline.html';
@@ -64,7 +64,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin || !url.href.startsWith(self.registration.scope)) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(handleNavigation(request));
