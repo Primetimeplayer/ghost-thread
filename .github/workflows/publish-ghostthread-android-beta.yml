@@ -1,0 +1,57 @@
+name: Publish GhostThread Android beta 1
+
+on:
+  push:
+    branches: ['release/ghostthread-android-beta-1']
+    paths: ['.github/workflows/publish-ghostthread-android-beta.yml']
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'Primetimeplayer/ghost-thread'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      TAG: 'v2.0.0-beta.1'
+      SOURCE: 'cd5a996aa8c4c05c8a57eeac7e4a130c86fb7135'
+      APK: 'GhostThread-v2.0.0.apk'
+    steps:
+      - name: Fetch and verify the previously tested universal APK
+        run: |
+          set -euo pipefail
+          gh run download 49584655328 --name GhostThread-v2.0.0-Android
+          echo "c3440a1e9d802022783842f7e2c838f492f166eb65811c2a4e56d915e01c7409  $APK" > "$APK.sha256"
+          sha256sum --check "$APK.sha256"
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          "$tools/apksigner" verify --verbose "$APK"
+          "$tools/aapt" dump badging "$APK" > "$RUNNER_TEMP/package.txt"
+          grep -F "package: name='com.ghostthread.ghost_thread' versionCode='2' versionName='2.0.0'" "$RUNNER_TEMP/package.txt"
+
+      - name: Publish the APK and checksum as a pre-release
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'END_NOTES'
+          ## Try GhostThread on Android
+
+          [Download the Android APK](https://github.com/Primetimeplayer/ghost-thread/releases/download/v2.0.0-beta.1/GhostThread-v2.0.0.apk) (60.3 MiB)
+
+          GhostThread lets you save text, voice notes and photos offline. It brings unfinished thoughts back based on context, such as the time of day or an optional approximate location.
+
+          This is an early test build of version 2.0.0 (build 2), signed with a temporary Android debug key. It is being tested before Google Play distribution.
+
+          - On your Android phone, open the downloaded APK to install it. The source archives below are for developers.
+          - Use sample notes for testing. If you have an older install, Android may reject the update because the signing keys differ. Uninstalling erases local data, including any backups kept inside the app. Keep the existing app if you need that data.
+          - [Report a bug on GitHub](https://github.com/Primetimeplayer/ghost-thread/issues/new). Include your phone model, Android version and steps to reproduce the issue. Leave out personal notes, recordings and photos.
+
+          **APK SHA-256**
+
+          `c3440a1e9d802022783842f7e2c838f492f166eb65811c2a4e56d915e01c7409`
+          END_NOTES
+          gh release create "$TAG" "$APK" "$APK.sha256" \
+            --target "$SOURCE" --prerelease \
+            --title "GhostThread 2.0.0 · Android beta 1" --notes-file notes.md
